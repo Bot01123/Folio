@@ -1,0 +1,6 @@
+{
+  "name": "Folio",
+  "description": "macOS masaüstü deneyimine hazır, profesyonel PDF görüntüleme, düzenleme, imzalama, form hazırlama, sansürleme, birleştirme, karşılaştırma ve dönüştürme stüdyosu.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
