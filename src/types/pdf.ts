@@ -62,7 +62,8 @@ export type RightPanelSection =
   | 'accessibility'
   | 'read-aloud'
   | 'actions'
-  | 'export';
+  | 'export'
+  | 'ai';
 
 export type AnnotationKind =
   | 'text'
@@ -355,3 +356,27 @@ export interface HistorySnapshot {
   annotations: PdfAnnotation[];
   formFields: FormField[];
 }
+
+export type DefaultHandlerStatus = 'unset' | 'granted' | 'dismissed';
+
+export interface AppPreferences {
+  aiEnabled: boolean;
+  spellCheckEnabled: boolean;
+  defaultPdfHandlerStatus: DefaultHandlerStatus;
+}
+
+export type SpellIssueKind = 'spelling' | 'spacing' | 'grammar' | 'punctuation' | 'duplicate';
+
+export interface SpellIssue {
+  id: string;
+  start: number;
+  end: number;
+  wrong: string;
+  suggestion: string;
+  reason: string;
+  kind: SpellIssueKind;
+  source: 'local' | 'ai';
+}
+
+export type AiWriteMode = 'draft' | 'formal' | 'summarize' | 'expand' | 'simplify' | 'rewrite';
+

@@ -17,6 +17,7 @@ import {
   Redo2,
   Ruler,
   Search,
+  Sparkles,
   Square,
   Stamp,
   Strikethrough,
@@ -217,8 +218,18 @@ export function ToolRibbon({
         </button>
       </div>
 
-      {/* Right: Search, Print, Right Inspector Toggle */}
+      {/* Right: AI, Search, Print, Right Inspector Toggle */}
       <div className="flex items-center gap-1 shrink-0">
+        <button
+          type="button"
+          onClick={() => onTogglePanel('ai')}
+          aria-label="Yapay Zeka ve Yazım paneli"
+          aria-pressed={activePanel === 'ai'}
+          title="Yapay Zeka ve Yazım"
+          className={iconBtn(activePanel === 'ai')}
+        >
+          <Sparkles className="w-4 h-4" aria-hidden="true" />
+        </button>
         <button
           type="button"
           onClick={onToggleSearch}

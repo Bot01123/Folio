@@ -3,6 +3,8 @@ import type * as pdfjsLib from 'pdfjs-dist';
 import type {
   ActionPipeline,
   ActiveTool,
+  AppPreferences,
+  DefaultHandlerStatus,
   FormField,
   LeftSidebarTab,
   PageViewMode,
@@ -43,15 +45,18 @@ import {
   downloadBlob,
   downloadBytes,
   loadActionPipelines,
+  loadAppPrefs,
   loadRecentDocs,
   loadSavedSignatures,
   loadTheme,
   loadUserProfile,
+  saveAppPrefs,
   saveRecentDocs,
   saveSignatures,
   saveTheme,
   saveUserProfile,
 } from './utils/storage';
+import { registerPdfLaunchConsumer } from './utils/desktopIntegration';
 import { TEMPLATE_DOC_LIST, generateTemplatePdfBytes } from './utils/samplePdfs';
 import { TopChrome } from './components/TopChrome';
 import { ToolRibbon } from './components/ToolRibbon';
@@ -71,6 +76,7 @@ import { ShortcutsModal } from './components/modals/ShortcutsModal';
 import { PasswordModal } from './components/modals/PasswordModal';
 import { ProfileModal } from './components/modals/ProfileModal';
 import { SettingsModal } from './components/modals/SettingsModal';
+import { DefaultHandlerModal } from './components/modals/DefaultHandlerModal';
 
 type HistoryMap = Record<string, ReturnType<typeof createHistoryState>>;
 
@@ -128,6 +134,10 @@ export default function App() {
   const [commandOpen, setCommandOpen] = useState(false);
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [appPrefs, setAppPrefs] = useState<AppPreferences>(() => loadAppPrefs());
+  const [defaultHandlerModalOpen, setDefaultHandlerModalOpen] = useState<boolean>(
+    () => loadAppPrefs().defaultPdfHandlerStatus === 'unset'
+  );
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [passwordPrompt, setPasswordPrompt] = useState<{
@@ -230,6 +240,22 @@ export default function App() {
     syncNarrow();
     window.addEventListener('resize', syncNarrow);
     return () => window.removeEventListener('resize', syncNarrow);
+  }, []);
+
+  // Register W3C File Handling API / desktop double-click PDF launch consumer
+  useEffect(() => {
+    return registerPdfLaunchConsumer(async (name, bytes) => {
+      await openPdfBytes(name, bytes, { switchToEditor: true });
+      showToast(`${name} Folio ile açıldı.`);
+    });
+  }, [openPdfBytes, showToast]);
+
+  const updateAppPrefs = useCallback((patch: Partial<AppPreferences>) => {
+    setAppPrefs((prev) => {
+      const next = { ...prev, ...patch };
+      saveAppPrefs(next);
+      return next;
+    });
   }, []);
 
   const handleOpenTemplate = async (templateId: string) => {
@@ -905,6 +931,7 @@ export default function App() {
                     setZoom(clampZoom(target));
                   }}
                   onChangeViewMode={setViewMode}
+                  spellCheckEnabled={appPrefs.spellCheckEnabled}
                 />
 
                 <RightToolPanel
@@ -1132,6 +1159,42 @@ export default function App() {
                     setLeftOpen(true);
                     setLeftTab('bookmarks');
                   }}
+                  currentPage={currentPage}
+                  aiEnabled={appPrefs.aiEnabled}
+                  onToggleAi={(enabled) => {
+                    updateAppPrefs({ aiEnabled: enabled });
+                    showToast(
+                      enabled ? 'Yapay zeka asistanı etkinleştirildi.' : 'Yapay zeka asistanı kapatıldı.'
+                    );
+                  }}
+                  spellCheckEnabled={appPrefs.spellCheckEnabled}
+                  onToggleSpellCheck={(enabled) => {
+                    updateAppPrefs({ spellCheckEnabled: enabled });
+                    showToast(
+                      enabled ? 'Yazım denetimi etkinleştirildi.' : 'Yazım denetimi kapatıldı.'
+                    );
+                  }}
+                  onAddTextToPage={(text) => {
+                    const id = `ai-txt-${Date.now()}`;
+                    const annot: PdfAnnotation = {
+                      id,
+                      pageIndex: currentPage,
+                      kind: 'text',
+                      x: 0.1,
+                      y: 0.16,
+                      width: 0.62,
+                      height: 0.16,
+                      text,
+                      color: '#14161A',
+                      fontSize: 12,
+                      author: authorName,
+                      createdAt: new Date().toISOString(),
+                    };
+                    commitHistory([...activeDoc.annotations, annot], activeDoc.formFields);
+                    setSelectedAnnotId(id);
+                    setActiveTool('select');
+                    showToast('Yapay zeka metni sayfaya eklendi.');
+                  }}
                 />
               </div>
             </>
@@ -1180,6 +1243,10 @@ export default function App() {
       <CreatePdfModal
         open={createModalOpen}
         defaultAuthor={userProfile.fullName}
+        aiEnabled={appPrefs.aiEnabled}
+        onToggleAi={(enabled) => updateAppPrefs({ aiEnabled: enabled })}
+        spellCheckEnabled={appPrefs.spellCheckEnabled}
+        onToggleSpellCheck={(enabled) => updateAppPrefs({ spellCheckEnabled: enabled })}
         onClose={() => setCreateModalOpen(false)}
         onCreated={async (name, bytes) => {
           await openPdfBytes(name, bytes, { switchToEditor: true });
@@ -1233,6 +1300,22 @@ export default function App() {
         onSetViewMode={setViewMode}
         measureUnit={measureUnit}
         onSetMeasureUnit={setMeasureUnit}
+        aiEnabled={appPrefs.aiEnabled}
+        onToggleAi={(enabled) => {
+          updateAppPrefs({ aiEnabled: enabled });
+          showToast(
+            enabled ? 'Yapay zeka asistanı açıldı.' : 'Yapay zeka asistanı kapatıldı.'
+          );
+        }}
+        spellCheckEnabled={appPrefs.spellCheckEnabled}
+        onToggleSpellCheck={(enabled) => {
+          updateAppPrefs({ spellCheckEnabled: enabled });
+          showToast(
+            enabled ? 'Yazım yanlışı düzeltici açıldı.' : 'Yazım yanlışı düzeltici kapatıldı.'
+          );
+        }}
+        defaultHandlerStatus={appPrefs.defaultPdfHandlerStatus}
+        onOpenDefaultHandler={() => setDefaultHandlerModalOpen(true)}
         userProfile={userProfile}
         onOpenProfile={() => setProfileModalOpen(true)}
         onOpenShortcuts={() => setShortcutsOpen(true)}
@@ -1243,6 +1326,17 @@ export default function App() {
           saveRecentDocs([]);
           showToast('Son açılan belgeler temizlendi.');
         }}
+      />
+
+      <DefaultHandlerModal
+        open={defaultHandlerModalOpen}
+        status={appPrefs.defaultPdfHandlerStatus}
+        onDecision={(nextStatus: DefaultHandlerStatus, feedback: string) => {
+          updateAppPrefs({ defaultPdfHandlerStatus: nextStatus });
+          setDefaultHandlerModalOpen(false);
+          showToast(feedback);
+        }}
+        onClose={() => setDefaultHandlerModalOpen(false)}
       />
 
       {/* Quiet Toast Feedback */}

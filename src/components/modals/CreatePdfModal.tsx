@@ -1,15 +1,53 @@
-import { useEffect, useState } from 'react';
-import { Upload, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  CheckCircle2,
+  Loader2,
+  RotateCcw,
+  Sparkles,
+  SpellCheck,
+  Upload,
+  Wand2,
+  X,
+} from 'lucide-react';
+import type { AiWriteMode, SpellIssue } from '../../types/pdf';
+import { requestAiSpellcheck, requestAiSuggestion, requestAiWrite } from '../../utils/aiClient';
 import { createBlankPdf, createTextPdf, mergePdfSources } from '../../utils/pdfEngine';
+import {
+  applyAllSpellFixes,
+  applySpellFix,
+  findSpellIssues,
+  resolveAiIssuesToSpans,
+  splitTextWithHighlights,
+} from '../../utils/spellCheck';
 
 interface CreatePdfModalProps {
   open: boolean;
   defaultAuthor: string;
+  aiEnabled: boolean;
+  onToggleAi: (enabled: boolean) => void;
+  spellCheckEnabled: boolean;
+  onToggleSpellCheck: (enabled: boolean) => void;
   onClose: () => void;
   onCreated: (name: string, bytes: Uint8Array) => Promise<void>;
 }
 
-export function CreatePdfModal({ open, defaultAuthor, onClose, onCreated }: CreatePdfModalProps) {
+const AI_QUICK_MODES: Array<{ id: AiWriteMode; label: string }> = [
+  { id: 'formal', label: 'Resmileştir' },
+  { id: 'summarize', label: 'Özetle' },
+  { id: 'expand', label: 'Genişlet' },
+  { id: 'simplify', label: 'Sadeleştir' },
+];
+
+export function CreatePdfModal({
+  open,
+  defaultAuthor,
+  aiEnabled,
+  onToggleAi,
+  spellCheckEnabled,
+  onToggleSpellCheck,
+  onClose,
+  onCreated,
+}: CreatePdfModalProps) {
   const [mode, setMode] = useState<'blank' | 'text' | 'images'>('blank');
   const [title, setTitle] = useState('');
   const [author, setAuthor] = useState(defaultAuthor);
@@ -17,16 +55,158 @@ export function CreatePdfModal({ open, defaultAuthor, onClose, onCreated }: Crea
   const [orientation, setOrientation] = useState<'portrait' | 'landscape'>('portrait');
   const [pageCount, setPageCount] = useState(1);
   const [textBody, setTextBody] = useState('');
+  const [prevTextBody, setPrevTextBody] = useState<string | null>(null);
   const [selectedImages, setSelectedImages] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
+
+  // AI suggestion & drafting state
+  const [suggestion, setSuggestion] = useState('');
+  const [suggestLoading, setSuggestLoading] = useState(false);
+  const [aiPrompt, setAiPrompt] = useState('');
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiError, setAiError] = useState('');
+  const [aiSpellIssues, setAiSpellIssues] = useState<SpellIssue[]>([]);
+  const [aiSpellBusy, setAiSpellBusy] = useState(false);
+
+  const backdropRef = useRef<HTMLDivElement | null>(null);
+  const suggestAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     if (open) {
       setAuthor(defaultAuthor);
+      setAiError('');
+    } else {
+      suggestAbortRef.current?.abort();
+      setSuggestion('');
+      setSuggestLoading(false);
     }
   }, [open, defaultAuthor]);
 
+  // Clear AI state immediately when user disables AI
+  useEffect(() => {
+    if (!aiEnabled) {
+      suggestAbortRef.current?.abort();
+      setSuggestion('');
+      setSuggestLoading(false);
+      setAiError('');
+      setAiSpellIssues([]);
+    }
+  }, [aiEnabled]);
+
+  // Debounced inline AI continuation suggestion while typing
+  useEffect(() => {
+    if (!open || mode !== 'text' || !aiEnabled) return;
+    if (textBody.trim().length < 14) {
+      setSuggestion('');
+      return;
+    }
+
+    const timer = window.setTimeout(async () => {
+      suggestAbortRef.current?.abort();
+      const ctrl = new AbortController();
+      suggestAbortRef.current = ctrl;
+      setSuggestLoading(true);
+      try {
+        const next = await requestAiSuggestion(
+          { text: textBody, title: title.trim() || undefined },
+          ctrl.signal,
+        );
+        if (!ctrl.signal.aborted) {
+          setSuggestion(next);
+          setAiError('');
+        }
+      } catch {
+        if (!ctrl.signal.aborted) {
+          setSuggestion('');
+        }
+      } finally {
+        if (!ctrl.signal.aborted) setSuggestLoading(false);
+      }
+    }, 950);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [open, mode, aiEnabled, textBody, title]);
+
+  // Clear stale AI spell results when text changes substantially
+  useEffect(() => {
+    if (aiSpellIssues.length > 0) {
+      setAiSpellIssues((prev) =>
+        prev.filter((i) => textBody.slice(i.start, i.end) === i.wrong),
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [textBody]);
+
+  const localSpellIssues = useMemo(
+    () => (spellCheckEnabled ? findSpellIssues(textBody) : []),
+    [spellCheckEnabled, textBody],
+  );
+
+  const combinedSpellIssues = useMemo(() => {
+    if (!spellCheckEnabled) return [];
+    if (aiSpellIssues.length === 0) return localSpellIssues;
+    return resolveAiIssuesToSpans(textBody, aiSpellIssues, localSpellIssues);
+  }, [spellCheckEnabled, textBody, localSpellIssues, aiSpellIssues]);
+
+  const highlightSegments = useMemo(
+    () => splitTextWithHighlights(textBody, combinedSpellIssues),
+    [textBody, combinedSpellIssues],
+  );
+
   if (!open) return null;
+
+  const acceptSuggestion = () => {
+    if (!suggestion) return;
+    const spacer = textBody.length > 0 && !/\s$/.test(textBody) ? ' ' : '';
+    setPrevTextBody(textBody);
+    setTextBody(`${textBody}${spacer}${suggestion}`);
+    setSuggestion('');
+  };
+
+  const handleAiWrite = async (writeMode: AiWriteMode) => {
+    if (!aiEnabled) return;
+    if (writeMode === 'draft' && !aiPrompt.trim()) return;
+    if (writeMode !== 'draft' && !textBody.trim()) {
+      setAiError('Önce düzenlenecek bir metin yazın.');
+      return;
+    }
+
+    setAiBusy(true);
+    setAiError('');
+    setSuggestion('');
+    try {
+      const result = await requestAiWrite({
+        mode: writeMode,
+        prompt: aiPrompt.trim() || undefined,
+        text: textBody.trim() || undefined,
+        title: title.trim() || undefined,
+      });
+      setPrevTextBody(textBody);
+      setTextBody(result);
+      if (writeMode === 'draft') setAiPrompt('');
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : 'Metin oluşturulamadı.');
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
+  const handleAiDeepSpellcheck = async () => {
+    if (!aiEnabled || !spellCheckEnabled || !textBody.trim()) return;
+    setAiSpellBusy(true);
+    setAiError('');
+    try {
+      const raw = await requestAiSpellcheck({ text: textBody });
+      const merged = resolveAiIssuesToSpans(textBody, raw, localSpellIssues);
+      setAiSpellIssues(merged.filter((i) => i.source === 'ai'));
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : 'AI yazım denetimi yapılamadı.');
+    } finally {
+      setAiSpellBusy(false);
+    }
+  };
 
   const handleCreate = async () => {
     setBusy(true);
@@ -35,7 +215,13 @@ export function CreatePdfModal({ open, defaultAuthor, onClose, onCreated }: Crea
       const fileName = `${cleanTitle}.pdf`;
       let bytes: Uint8Array;
       if (mode === 'blank') {
-        bytes = await createBlankPdf({ pageSize, orientation, pageCount, title: cleanTitle, author: author.trim() || undefined });
+        bytes = await createBlankPdf({
+          pageSize,
+          orientation,
+          pageCount,
+          title: cleanTitle,
+          author: author.trim() || undefined,
+        });
       } else if (mode === 'text') {
         bytes = await createTextPdf(cleanTitle, textBody, author.trim() || undefined);
       } else {
@@ -45,13 +231,17 @@ export function CreatePdfModal({ open, defaultAuthor, onClose, onCreated }: Crea
             name: f.name,
             bytes: new Uint8Array(await f.arrayBuffer()),
             type: 'image' as const,
-          }))
+          })),
         );
         bytes = await mergePdfSources(sources);
       }
       await onCreated(fileName, bytes);
       setTitle('');
       setTextBody('');
+      setPrevTextBody(null);
+      setSuggestion('');
+      setAiPrompt('');
+      setAiSpellIssues([]);
       setSelectedImages([]);
       onClose();
     } finally {
@@ -64,19 +254,28 @@ export function CreatePdfModal({ open, defaultAuthor, onClose, onCreated }: Crea
       role="dialog"
       aria-modal="true"
       aria-label="Yeni PDF Oluştur"
+      onClick={onClose}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
     >
-      <div className="w-full max-w-[500px] bg-white dark:bg-[#171A21] border border-[#E4E6EB] dark:border-[#282D38] rounded-xl shadow-2xl overflow-hidden">
-        <div className="px-5 h-13 flex items-center justify-between border-b border-[#E4E6EB] dark:border-[#282D38]">
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className={`w-full ${mode === 'text' ? 'max-w-[640px]' : 'max-w-[500px]'} max-h-[92vh] flex flex-col bg-white dark:bg-[#171A21] border border-[#E4E6EB] dark:border-[#282D38] rounded-xl shadow-2xl overflow-hidden transition-[max-width] duration-150`}
+      >
+        <div className="px-5 h-13 flex items-center justify-between border-b border-[#E4E6EB] dark:border-[#282D38] shrink-0">
           <h2 className="font-display text-[16px] font-semibold text-[#14161A] dark:text-white">
             Yeni PDF Oluştur
           </h2>
-          <button type="button" onClick={onClose} aria-label="Kapat" className="p-1 text-[#6E7485]">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Kapat"
+            className="p-1 text-[#6E7485] hover:text-[#14161A] dark:hover:text-white"
+          >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
-        <div className="p-5 space-y-4 text-[13px]">
+        <div className="p-5 space-y-4 text-[13px] overflow-y-auto">
           <div className="grid grid-cols-3 gap-1 p-1 bg-[#F3F4F6] dark:bg-[#0F1115] rounded-md font-medium text-[12.5px]">
             {[
               { id: 'blank' as const, label: 'Boş PDF' },
@@ -100,7 +299,10 @@ export function CreatePdfModal({ open, defaultAuthor, onClose, onCreated }: Crea
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label htmlFor="create-title" className="block text-[12px] font-medium text-[#525866] dark:text-[#A6ADBB] mb-1">
+              <label
+                htmlFor="create-title"
+                className="block text-[12px] font-medium text-[#525866] dark:text-[#A6ADBB] mb-1"
+              >
                 Belge Adı
               </label>
               <input
@@ -113,7 +315,10 @@ export function CreatePdfModal({ open, defaultAuthor, onClose, onCreated }: Crea
               />
             </div>
             <div>
-              <label htmlFor="create-author" className="block text-[12px] font-medium text-[#525866] dark:text-[#A6ADBB] mb-1">
+              <label
+                htmlFor="create-author"
+                className="block text-[12px] font-medium text-[#525866] dark:text-[#A6ADBB] mb-1"
+              >
                 Yazar (İsteğe bağlı)
               </label>
               <input
@@ -130,7 +335,10 @@ export function CreatePdfModal({ open, defaultAuthor, onClose, onCreated }: Crea
           {mode === 'blank' && (
             <div className="grid grid-cols-3 gap-3">
               <div>
-                <label htmlFor="create-size" className="block text-[12px] font-medium text-[#525866] dark:text-[#A6ADBB] mb-1">
+                <label
+                  htmlFor="create-size"
+                  className="block text-[12px] font-medium text-[#525866] dark:text-[#A6ADBB] mb-1"
+                >
                   Boyut
                 </label>
                 <select
@@ -146,7 +354,10 @@ export function CreatePdfModal({ open, defaultAuthor, onClose, onCreated }: Crea
                 </select>
               </div>
               <div>
-                <label htmlFor="create-orient" className="block text-[12px] font-medium text-[#525866] dark:text-[#A6ADBB] mb-1">
+                <label
+                  htmlFor="create-orient"
+                  className="block text-[12px] font-medium text-[#525866] dark:text-[#A6ADBB] mb-1"
+                >
                   Yön
                 </label>
                 <select
@@ -160,7 +371,10 @@ export function CreatePdfModal({ open, defaultAuthor, onClose, onCreated }: Crea
                 </select>
               </div>
               <div>
-                <label htmlFor="create-count" className="block text-[12px] font-medium text-[#525866] dark:text-[#A6ADBB] mb-1">
+                <label
+                  htmlFor="create-count"
+                  className="block text-[12px] font-medium text-[#525866] dark:text-[#A6ADBB] mb-1"
+                >
                   Sayfa
                 </label>
                 <input
@@ -177,18 +391,276 @@ export function CreatePdfModal({ open, defaultAuthor, onClose, onCreated }: Crea
           )}
 
           {mode === 'text' && (
-            <div>
-              <label htmlFor="create-body" className="block text-[12px] font-medium text-[#525866] dark:text-[#A6ADBB] mb-1">
-                Metin İçeriği
-              </label>
-              <textarea
-                id="create-body"
-                rows={7}
-                value={textBody}
-                onChange={(e) => setTextBody(e.target.value)}
-                placeholder="PDF olarak kaydetmek istediğiniz metni buraya yazın veya yapıştırın..."
-                className="w-full p-3 bg-[#F7F8FA] dark:bg-[#0F1115] text-[#14161A] dark:text-[#F1F3F6] border border-[#E4E6EB] dark:border-[#282D38] rounded-md leading-relaxed"
-              />
+            <div className="space-y-2.5">
+              {/* Header controls with quick AI & Spellcheck toggles */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label
+                  htmlFor="create-body"
+                  className="text-[12px] font-medium text-[#525866] dark:text-[#A6ADBB]"
+                >
+                  Metin İçeriği
+                </label>
+                <div className="flex items-center gap-1.5">
+                  {prevTextBody !== null && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTextBody(prevTextBody);
+                        setPrevTextBody(null);
+                      }}
+                      className="h-6.5 px-2 inline-flex items-center gap-1 text-[11px] font-medium rounded border border-[#E4E6EB] dark:border-[#282D38] text-[#525866] dark:text-[#A6ADBB] hover:text-[#14161A] dark:hover:text-white"
+                    >
+                      <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                      Geri Al
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    aria-pressed={spellCheckEnabled}
+                    onClick={() => onToggleSpellCheck(!spellCheckEnabled)}
+                    className={`h-6.5 px-2 inline-flex items-center gap-1 text-[11px] font-medium rounded border transition-colors ${
+                      spellCheckEnabled
+                        ? 'border-[#2563EB]/40 bg-[#EFF6FF] text-[#1D4ED8] dark:bg-[#2563EB]/15 dark:text-[#93C5FD]'
+                        : 'border-[#E4E6EB] dark:border-[#282D38] text-[#6E7485]'
+                    }`}
+                  >
+                    <SpellCheck className="w-3 h-3" aria-hidden="true" />
+                    Yazım {spellCheckEnabled ? 'Açık' : 'Kapalı'}
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={aiEnabled}
+                    onClick={() => onToggleAi(!aiEnabled)}
+                    className={`h-6.5 px-2 inline-flex items-center gap-1 text-[11px] font-medium rounded border transition-colors ${
+                      aiEnabled
+                        ? 'border-[#C8282B]/40 bg-[#FDF2F2] text-[#C8282B] dark:bg-[#E04346]/15 dark:text-[#FF8A8C]'
+                        : 'border-[#E4E6EB] dark:border-[#282D38] text-[#6E7485]'
+                    }`}
+                  >
+                    <Sparkles className="w-3 h-3" aria-hidden="true" />
+                    AI {aiEnabled ? 'Açık' : 'Kapalı'}
+                  </button>
+                </div>
+              </div>
+
+              {/* Word-style wavy red underline overlay editor */}
+              <div className="relative rounded-md border border-[#E4E6EB] dark:border-[#282D38] bg-[#F7F8FA] dark:bg-[#0F1115] focus-within:ring-2 focus-within:ring-[#C8282B] focus-within:border-transparent overflow-hidden">
+                {spellCheckEnabled && (
+                  <div
+                    ref={backdropRef}
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 overflow-hidden p-3 text-[13.5px] leading-[1.6] font-sans whitespace-pre-wrap break-words text-[#14161A] dark:text-[#F1F3F6]"
+                  >
+                    {highlightSegments.map((seg, i) =>
+                      seg.issue ? (
+                        <mark
+                          key={`${seg.issue.id}-${i}`}
+                          className="bg-transparent text-inherit underline decoration-wavy decoration-[#C8282B] dark:decoration-[#FF6B6E] decoration-[1.5px] underline-offset-[3px]"
+                        >
+                          {seg.text}
+                        </mark>
+                      ) : (
+                        <span key={i}>{seg.text}</span>
+                      ),
+                    )}
+                    {textBody.endsWith('\n') ? '\n ' : ''}
+                  </div>
+                )}
+                <textarea
+                  id="create-body"
+                  rows={7}
+                  lang="tr"
+                  spellCheck={spellCheckEnabled}
+                  value={textBody}
+                  onChange={(e) => setTextBody(e.target.value)}
+                  onScroll={(e) => {
+                    if (backdropRef.current) {
+                      backdropRef.current.scrollTop = e.currentTarget.scrollTop;
+                      backdropRef.current.scrollLeft = e.currentTarget.scrollLeft;
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Tab' && aiEnabled && suggestion) {
+                      e.preventDefault();
+                      acceptSuggestion();
+                    }
+                  }}
+                  placeholder="PDF olarak kaydetmek istediğiniz metni yazın veya aşağıdan yapay zekaya yazdırın..."
+                  className={`relative z-10 w-full block p-3 text-[13.5px] leading-[1.6] font-sans bg-transparent resize-y outline-none ${
+                    spellCheckEnabled
+                      ? 'text-transparent caret-[#14161A] dark:caret-white selection:bg-[#C8282B]/20 selection:text-[#14161A] dark:selection:text-white placeholder:text-[#8E95A5]'
+                      : 'text-[#14161A] dark:text-[#F1F3F6]'
+                  }`}
+                />
+              </div>
+
+              {/* Inline AI continuation suggestion */}
+              {aiEnabled && (suggestLoading || suggestion) && (
+                <div className="flex items-start justify-between gap-2 px-3 py-2 rounded-md bg-[#FDF2F2]/80 dark:bg-[#E04346]/10 border border-[#FECACA] dark:border-[#E04346]/30 text-[12px]">
+                  {suggestLoading ? (
+                    <span className="inline-flex items-center gap-1.5 text-[#6E7485] dark:text-[#A6ADBB]">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                      Yazı önerisi hazırlanıyor...
+                    </span>
+                  ) : (
+                    <>
+                      <div className="min-w-0 text-[#374151] dark:text-[#E5E7EB]">
+                        <span className="font-semibold text-[#C8282B] dark:text-[#FF8A8C] mr-1.5">
+                          Öneri:
+                        </span>
+                        <span className="italic">{suggestion}</span>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={acceptSuggestion}
+                          className="h-6 px-2 rounded bg-[#C8282B] dark:bg-[#E04346] text-white text-[11px] font-semibold"
+                        >
+                          Ekle (Tab)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSuggestion('')}
+                          aria-label="Öneriyi gizle"
+                          className="p-1 text-[#6E7485] hover:text-[#14161A] dark:hover:text-white"
+                        >
+                          <X className="w-3 h-3" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+
+              {/* Word-style Spellcheck Fix Bar */}
+              {spellCheckEnabled && (
+                <div className="px-3 py-2 rounded-md bg-[#F7F8FA] dark:bg-[#0F1115] border border-[#E4E6EB] dark:border-[#282D38] space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
+                    {combinedSpellIssues.length === 0 ? (
+                      <span className="inline-flex items-center gap-1.5 text-[#16A34A] dark:text-[#4ADE80] font-medium">
+                        <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        {textBody.trim() ? 'Yazım yanlışı bulunmadı' : 'Yazım denetimi hazır'}
+                      </span>
+                    ) : (
+                      <span className="font-semibold text-[#C8282B] dark:text-[#FF8A8C] tabular-nums">
+                        {combinedSpellIssues.length} yazım önerisi
+                      </span>
+                    )}
+                    <div className="flex items-center gap-1.5">
+                      {aiEnabled && textBody.trim() && (
+                        <button
+                          type="button"
+                          disabled={aiSpellBusy}
+                          onClick={handleAiDeepSpellcheck}
+                          className="h-6 px-2 inline-flex items-center gap-1 rounded border border-[#E4E6EB] dark:border-[#282D38] bg-white dark:bg-[#171A21] text-[#374151] dark:text-[#CBD5E1] hover:border-[#C8282B] disabled:opacity-50"
+                        >
+                          {aiSpellBusy ? (
+                            <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <SpellCheck className="w-3 h-3" aria-hidden="true" />
+                          )}
+                          AI Denetle
+                        </button>
+                      )}
+                      {combinedSpellIssues.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPrevTextBody(textBody);
+                            setTextBody(applyAllSpellFixes(textBody, combinedSpellIssues));
+                            setAiSpellIssues([]);
+                          }}
+                          className="h-6 px-2 rounded bg-[#14161A] dark:bg-white text-white dark:text-[#14161A] font-medium"
+                        >
+                          Tümünü Düzelt
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {combinedSpellIssues.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {combinedSpellIssues.slice(0, 8).map((issue) => (
+                        <button
+                          key={issue.id}
+                          type="button"
+                          title={issue.reason}
+                          onClick={() => {
+                            setPrevTextBody(textBody);
+                            setTextBody(applySpellFix(textBody, issue));
+                            setAiSpellIssues((prev) => prev.filter((x) => x.id !== issue.id));
+                          }}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white dark:bg-[#171A21] border border-[#FECACA] dark:border-[#7F1D1D] text-[11.5px] hover:border-[#C8282B] transition-colors"
+                        >
+                          <span className="line-through text-[#C8282B] dark:text-[#FF8A8C]">
+                            {issue.wrong}
+                          </span>
+                          <span className="text-[#6E7485]">→</span>
+                          <span className="font-semibold text-[#14161A] dark:text-white">
+                            {issue.suggestion}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Prompt-based AI Writing Assistant */}
+              {aiEnabled && (
+                <div className="p-3 rounded-md bg-[#F7F8FA] dark:bg-[#0F1115] border border-[#E4E6EB] dark:border-[#282D38] space-y-2">
+                  <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-[#14161A] dark:text-white">
+                    <Wand2 className="w-3.5 h-3.5 text-[#C8282B] dark:text-[#FF8A8C]" aria-hidden="true" />
+                    <span>Yapay Zeka ile Yazdır / Düzenle</span>
+                  </div>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      value={aiPrompt}
+                      onChange={(e) => setAiPrompt(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && aiPrompt.trim() && !aiBusy) {
+                          e.preventDefault();
+                          void handleAiWrite('draft');
+                        }
+                      }}
+                      placeholder="Ne yazmamı istersiniz? (örn. Kısa bir teklif ön yazısı yaz)"
+                      className="flex-1 min-w-0 h-8 px-2.5 text-[12.5px] bg-white dark:bg-[#171A21] text-[#14161A] dark:text-[#F1F3F6] border border-[#E4E6EB] dark:border-[#282D38] rounded-md"
+                    />
+                    <button
+                      type="button"
+                      disabled={aiBusy || !aiPrompt.trim()}
+                      onClick={() => void handleAiWrite('draft')}
+                      className="h-8 px-3 inline-flex items-center gap-1.5 text-[12px] font-semibold text-white bg-[#C8282B] hover:bg-[#A91F22] dark:bg-[#E04346] disabled:opacity-45 rounded-md shrink-0"
+                    >
+                      {aiBusy ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                      )}
+                      Yazdır
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {AI_QUICK_MODES.map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        disabled={aiBusy || !textBody.trim()}
+                        onClick={() => void handleAiWrite(m.id)}
+                        className="h-6 px-2.5 text-[11px] font-medium rounded border border-[#E4E6EB] dark:border-[#282D38] bg-white dark:bg-[#171A21] text-[#374151] dark:text-[#CBD5E1] hover:border-[#C8282B] disabled:opacity-40"
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {aiError && (
+                <div className="px-3 py-2 rounded-md text-[12px] bg-[#FEF2F2] text-[#991B1B] border border-[#FECACA] dark:bg-[#2B1719] dark:text-[#FCA5A5] dark:border-[#7F1D1D]">
+                  {aiError}
+                </div>
+              )}
             </div>
           )}
 
@@ -211,7 +683,7 @@ export function CreatePdfModal({ open, defaultAuthor, onClose, onCreated }: Crea
           )}
         </div>
 
-        <div className="px-5 py-3.5 border-t border-[#E4E6EB] dark:border-[#282D38] flex justify-end gap-2">
+        <div className="px-5 py-3.5 border-t border-[#E4E6EB] dark:border-[#282D38] flex justify-end gap-2 shrink-0">
           <button
             type="button"
             onClick={onClose}

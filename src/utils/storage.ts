@@ -1,4 +1,4 @@
-import type { ActionPipeline, RecentDocEntry, SavedSignature, UserProfile } from '../types/pdf';
+import type { ActionPipeline, AppPreferences, RecentDocEntry, SavedSignature, UserProfile } from '../types/pdf';
 
 const KEYS = {
   theme: 'kagit_studio_theme_v1',
@@ -6,6 +6,13 @@ const KEYS = {
   recents: 'kagit_studio_recents_v1',
   actions: 'kagit_studio_actions_v1',
   profile: 'kagit_studio_profile_v1',
+  prefs: 'kagit_studio_prefs_v1',
+};
+
+export const DEFAULT_APP_PREFS: AppPreferences = {
+  aiEnabled: true,
+  spellCheckEnabled: true,
+  defaultPdfHandlerStatus: 'unset',
 };
 
 export const EMPTY_USER_PROFILE: UserProfile = {
@@ -146,6 +153,33 @@ export function loadActionPipelines(): ActionPipeline[] {
 export function saveActionPipelines(pipelines: ActionPipeline[]): void {
   try {
     localStorage.setItem(KEYS.actions, JSON.stringify(pipelines));
+  } catch {
+    // ignore
+  }
+}
+
+export function loadAppPrefs(): AppPreferences {
+  try {
+    const raw = localStorage.getItem(KEYS.prefs);
+    if (!raw) return { ...DEFAULT_APP_PREFS };
+    const parsed = JSON.parse(raw) as Partial<AppPreferences>;
+    const status =
+      parsed.defaultPdfHandlerStatus === 'granted' || parsed.defaultPdfHandlerStatus === 'dismissed'
+        ? parsed.defaultPdfHandlerStatus
+        : 'unset';
+    return {
+      aiEnabled: typeof parsed.aiEnabled === 'boolean' ? parsed.aiEnabled : true,
+      spellCheckEnabled: typeof parsed.spellCheckEnabled === 'boolean' ? parsed.spellCheckEnabled : true,
+      defaultPdfHandlerStatus: status,
+    };
+  } catch {
+    return { ...DEFAULT_APP_PREFS };
+  }
+}
+
+export function saveAppPrefs(prefs: AppPreferences): void {
+  try {
+    localStorage.setItem(KEYS.prefs, JSON.stringify(prefs));
   } catch {
     // ignore
   }

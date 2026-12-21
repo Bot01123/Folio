@@ -16,12 +16,14 @@ import {
   ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
+  Sparkles,
   Square,
   Trash2,
   Volume2,
   Workflow,
   X,
 } from 'lucide-react';
+import { AiAssistantPanel } from './AiAssistantPanel';
 import type {
   ActionPipeline,
   ActiveTool,
@@ -80,6 +82,12 @@ interface RightToolPanelProps {
   actionPipelines: ActionPipeline[];
   onRunActionPipeline: (pipeline: ActionPipeline) => Promise<void>;
   onOpenAddBookmark: () => void;
+  currentPage: number;
+  aiEnabled: boolean;
+  onToggleAi: (enabled: boolean) => void;
+  spellCheckEnabled: boolean;
+  onToggleSpellCheck: (enabled: boolean) => void;
+  onAddTextToPage: (text: string) => void;
 }
 
 const COLOR_SWATCHES = ['#14161A', '#C8282B', '#2563EB', '#16A34A', '#F59E0B', '#D946EF', '#0891B2'];
@@ -105,6 +113,7 @@ const SECTION_TITLES: Record<RightPanelSection, string> = {
   'read-aloud': 'Sesli Oku',
   actions: 'Eylem Sihirbazı',
   export: 'Dışa Aktar',
+  ai: 'Yapay Zeka ve Yazım',
 };
 
 const SECTION_GROUPS: Array<{
@@ -114,6 +123,7 @@ const SECTION_GROUPS: Array<{
   {
     label: 'Düzenleme ve Biçim',
     items: [
+      { id: 'ai', label: 'Yapay Zeka ve Yazım' },
       { id: 'properties', label: 'Araç Özellikleri' },
       { id: 'watermark', label: 'Filigran' },
       { id: 'header-footer', label: 'Üstbilgi ve Altbilgi' },
@@ -155,6 +165,7 @@ const RAIL_ITEMS: Array<{
   label: string;
   icon: typeof SlidersHorizontal;
 }> = [
+  { id: 'ai', label: 'Yapay Zeka ve Yazım', icon: Sparkles },
   { id: 'properties', label: 'Araç Özellikleri', icon: SlidersHorizontal },
   { id: 'fill-sign', label: 'Doldur ve İmzala', icon: PenTool },
   { id: 'forms', label: 'Form Hazırla', icon: FileInput },
@@ -305,6 +316,20 @@ export function RightToolPanel(props: RightToolPanelProps) {
 
           {/* Panel body */}
           <div className="flex-1 overflow-y-auto p-4 space-y-4 text-[12.5px]">
+        {section === 'ai' && (
+          <AiAssistantPanel
+            doc={doc}
+            currentPage={props.currentPage}
+            selectedAnnot={props.selectedAnnot}
+            aiEnabled={props.aiEnabled}
+            onToggleAi={props.onToggleAi}
+            spellCheckEnabled={props.spellCheckEnabled}
+            onToggleSpellCheck={props.onToggleSpellCheck}
+            onAddTextToPage={props.onAddTextToPage}
+            onUpdateAnnotationText={(id, text) => props.onUpdateAnnotation(id, { text })}
+          />
+        )}
+
         {section === 'properties' && (
           <>
             <div>

@@ -34,6 +34,7 @@ import {
   parsePageRange,
   replaceDynamicTokens,
 } from '../utils/pdfMath';
+import { applySpellFix, findSpellIssues } from '../utils/spellCheck';
 
 interface PdfViewportProps {
   doc: PdfTabDocument;
@@ -73,6 +74,7 @@ interface PdfViewportProps {
   onZoomChange: (zoom: number) => void;
   onFitWidth: () => void;
   onChangeViewMode: (mode: PageViewMode) => void;
+  spellCheckEnabled: boolean;
 }
 
 interface DragDraft {
@@ -122,6 +124,7 @@ function PdfPageSheet({
   authorName,
   searchMatchesOnPage,
   measureUnit,
+  spellCheckEnabled,
   sheetRef,
 }: {
   doc: PdfTabDocument;
@@ -149,6 +152,7 @@ function PdfPageSheet({
   authorName: string;
   searchMatchesOnPage: number;
   measureUnit: 'mm' | 'cm' | 'in' | 'pt';
+  spellCheckEnabled: boolean;
   sheetRef: (el: HTMLDivElement | null) => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -926,13 +930,15 @@ function PdfPageSheet({
           }
 
           if (a.kind === 'text') {
+            const textIssues =
+              spellCheckEnabled && selected ? findSpellIssues(a.text || '') : [];
             return (
               <div
                 key={a.id}
                 data-overlay-item="true"
                 onPointerDown={(e) => startMove(e, 'annot', a.id, a.x, a.y)}
                 className={`absolute p-1 rounded ${
-                  selected ? 'ring-1 ring-[#C8282B] bg-white/80' : 'hover:ring-1 hover:ring-[#CBD5E1]'
+                  selected ? 'ring-1 ring-[#C8282B] bg-white/85' : 'hover:ring-1 hover:ring-[#CBD5E1]'
                 }`}
                 style={{
                   left: `${a.x * 100}%`,
@@ -942,6 +948,8 @@ function PdfPageSheet({
               >
                 <textarea
                   value={a.text || ''}
+                  lang="tr"
+                  spellCheck={spellCheckEnabled}
                   onChange={(e) => onUpdateAnnotation(a.id, { text: e.target.value })}
                   rows={Math.max(1, (a.text || '').split('\n').length)}
                   aria-label="Sayfa metin kutusu"
@@ -953,6 +961,27 @@ function PdfPageSheet({
                     fontStyle: a.italic ? 'italic' : 'normal',
                   }}
                 />
+                {textIssues.length > 0 && (
+                  <div className="mt-1 flex flex-wrap gap-1 pt-1 border-t border-[#FECACA] bg-white/95 rounded-b px-0.5">
+                    {textIssues.slice(0, 3).map((issue) => (
+                      <button
+                        key={issue.id}
+                        type="button"
+                        title={issue.reason}
+                        onClick={(ev) => {
+                          ev.stopPropagation();
+                          onUpdateAnnotation(a.id, {
+                            text: applySpellFix(a.text || '', issue),
+                          });
+                        }}
+                        className="text-[10px] px-1.5 py-0.5 rounded bg-[#FEF2F2] border border-[#FECACA] text-[#C8282B] hover:bg-[#FEE2E2]"
+                      >
+                        <span className="line-through mr-1">{issue.wrong}</span>→{' '}
+                        <span className="font-semibold text-[#14161A]">{issue.suggestion}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             );
           }
@@ -990,6 +1019,8 @@ function PdfPageSheet({
                     </div>
                     <textarea
                       value={a.text || ''}
+                      lang="tr"
+                      spellCheck={spellCheckEnabled}
                       onChange={(e) => onUpdateAnnotation(a.id, { text: e.target.value })}
                       rows={3}
                       aria-label="Not içeriği"
@@ -1136,6 +1167,8 @@ function PdfPageSheet({
               {f.type === 'text' && (
                 <input
                   type="text"
+                  lang="tr"
+                  spellCheck={spellCheckEnabled}
                   value={f.value}
                   placeholder={f.placeholder || f.label}
                   readOnly={f.readOnly || formMode === 'edit'}
@@ -1384,6 +1417,7 @@ export function PdfViewport(props: PdfViewportProps) {
               authorName={props.authorName}
               searchMatchesOnPage={matchCountMap.get(idx) || 0}
               measureUnit={props.measureUnit}
+              spellCheckEnabled={props.spellCheckEnabled}
               sheetRef={(el) => {
                 sheetRefs.current[idx] = el;
               }}
