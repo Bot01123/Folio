@@ -35,6 +35,7 @@ import {
   replaceDynamicTokens,
 } from '../utils/pdfMath';
 import { applySpellFix, findSpellIssues } from '../utils/spellCheck';
+import { useI18n } from '../i18n';
 
 interface PdfViewportProps {
   doc: PdfTabDocument;
@@ -155,6 +156,7 @@ function PdfPageSheet({
   spellCheckEnabled: boolean;
   sheetRef: (el: HTMLDivElement | null) => void;
 }) {
+  const { lang, bcp47 } = useI18n();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const overlayRef = useRef<HTMLDivElement | null>(null);
   const [pageSize, setPageSize] = useState<{ w: number; h: number }>({
@@ -931,7 +933,7 @@ function PdfPageSheet({
 
           if (a.kind === 'text') {
             const textIssues =
-              spellCheckEnabled && selected ? findSpellIssues(a.text || '') : [];
+              spellCheckEnabled && selected && lang === 'tr' ? findSpellIssues(a.text || '') : [];
             return (
               <div
                 key={a.id}
@@ -948,7 +950,7 @@ function PdfPageSheet({
               >
                 <textarea
                   value={a.text || ''}
-                  lang="tr"
+                  lang={bcp47}
                   spellCheck={spellCheckEnabled}
                   onChange={(e) => onUpdateAnnotation(a.id, { text: e.target.value })}
                   rows={Math.max(1, (a.text || '').split('\n').length)}
@@ -1019,7 +1021,7 @@ function PdfPageSheet({
                     </div>
                     <textarea
                       value={a.text || ''}
-                      lang="tr"
+                      lang={bcp47}
                       spellCheck={spellCheckEnabled}
                       onChange={(e) => onUpdateAnnotation(a.id, { text: e.target.value })}
                       rows={3}
@@ -1167,7 +1169,7 @@ function PdfPageSheet({
               {f.type === 'text' && (
                 <input
                   type="text"
-                  lang="tr"
+                  lang={bcp47}
                   spellCheck={spellCheckEnabled}
                   value={f.value}
                   placeholder={f.placeholder || f.label}

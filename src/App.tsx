@@ -77,10 +77,39 @@ import { PasswordModal } from './components/modals/PasswordModal';
 import { ProfileModal } from './components/modals/ProfileModal';
 import { SettingsModal } from './components/modals/SettingsModal';
 import { DefaultHandlerModal } from './components/modals/DefaultHandlerModal';
+import { I18nProvider, useI18n } from './i18n';
 
 type HistoryMap = Record<string, ReturnType<typeof createHistoryState>>;
 
 export default function App() {
+  const [appPrefs, setAppPrefs] = useState<AppPreferences>(() => loadAppPrefs());
+
+  const updateAppPrefs = useCallback((patch: Partial<AppPreferences>) => {
+    setAppPrefs((prev) => {
+      const next = { ...prev, ...patch };
+      saveAppPrefs(next);
+      return next;
+    });
+  }, []);
+
+  return (
+    <I18nProvider
+      lang={appPrefs.language}
+      setLang={(language) => updateAppPrefs({ language })}
+    >
+      <AppShell appPrefs={appPrefs} updateAppPrefs={updateAppPrefs} />
+    </I18nProvider>
+  );
+}
+
+function AppShell({
+  appPrefs,
+  updateAppPrefs,
+}: {
+  appPrefs: AppPreferences;
+  updateAppPrefs: (patch: Partial<AppPreferences>) => void;
+}) {
+  const { lang, t } = useI18n();
   const [theme, setTheme] = useState<'light' | 'dark'>(() => loadTheme());
   const [workspaceView, setWorkspaceView] = useState<WorkspaceView>('home');
   const [tabs, setTabs] = useState<PdfTabDocument[]>([]);
@@ -127,16 +156,15 @@ export default function App() {
   });
   const [actionPipelines] = useState<ActionPipeline[]>(() => loadActionPipelines());
   const [userProfile, setUserProfile] = useState<UserProfile>(() => loadUserProfile());
-  const authorName = userProfile.fullName || userProfile.company || '';
+  const authorName = userProfile.fullName;
 
   const [sigModalOpen, setSigModalOpen] = useState(false);
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const [appPrefs, setAppPrefs] = useState<AppPreferences>(() => loadAppPrefs());
   const [defaultHandlerModalOpen, setDefaultHandlerModalOpen] = useState<boolean>(
-    () => loadAppPrefs().defaultPdfHandlerStatus === 'unset'
+    () => appPrefs.defaultPdfHandlerStatus === 'unset'
   );
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
@@ -162,6 +190,12 @@ export default function App() {
     document.documentElement.classList.toggle('dark', theme === 'dark');
     saveTheme(theme);
   }, [theme]);
+
+  // Sync HTML lang attribute and document title with selected language
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    document.title = `Folio — ${t('appSubtitle')}`;
+  }, [lang, t]);
 
   const activeDoc = useMemo(
     () => tabs.find((t) => t.id === activeTabId) || null,
@@ -249,14 +283,6 @@ export default function App() {
       showToast(`${name} Folio ile açıldı.`);
     });
   }, [openPdfBytes, showToast]);
-
-  const updateAppPrefs = useCallback((patch: Partial<AppPreferences>) => {
-    setAppPrefs((prev) => {
-      const next = { ...prev, ...patch };
-      saveAppPrefs(next);
-      return next;
-    });
-  }, []);
 
   const handleOpenTemplate = async (templateId: string) => {
     const desc = TEMPLATE_DOC_LIST.find((s) => s.id === templateId);
@@ -1163,16 +1189,12 @@ export default function App() {
                   aiEnabled={appPrefs.aiEnabled}
                   onToggleAi={(enabled) => {
                     updateAppPrefs({ aiEnabled: enabled });
-                    showToast(
-                      enabled ? 'Yapay zeka asistanı etkinleştirildi.' : 'Yapay zeka asistanı kapatıldı.'
-                    );
+                    showToast(enabled ? t('toastAiOn') : t('toastAiOff'));
                   }}
                   spellCheckEnabled={appPrefs.spellCheckEnabled}
                   onToggleSpellCheck={(enabled) => {
                     updateAppPrefs({ spellCheckEnabled: enabled });
-                    showToast(
-                      enabled ? 'Yazım denetimi etkinleştirildi.' : 'Yazım denetimi kapatıldı.'
-                    );
+                    showToast(enabled ? t('toastSpellOn') : t('toastSpellOff'));
                   }}
                   onAddTextToPage={(text) => {
                     const id = `ai-txt-${Date.now()}`;
@@ -1193,7 +1215,7 @@ export default function App() {
                     commitHistory([...activeDoc.annotations, annot], activeDoc.formFields);
                     setSelectedAnnotId(id);
                     setActiveTool('select');
-                    showToast('Yapay zeka metni sayfaya eklendi.');
+                    showToast(t('toastAiInserted'));
                   }}
                 />
               </div>
@@ -1201,7 +1223,7 @@ export default function App() {
           ) : (
             <div className="flex-1 flex flex-col items-center justify-center p-8 text-center gap-4">
               <p className="text-[15px] text-[#525866] dark:text-[#A6ADBB]">
-                Açık bir belge yok. Yeni bir PDF oluşturun veya bilgisayarınızdan açın.
+                {t('noDocOpen')}
               </p>
               <div className="flex gap-2">
                 <button
@@ -1209,14 +1231,14 @@ export default function App() {
                   onClick={() => fileInputRef.current?.click()}
                   className="h-9 px-4 text-[13px] font-semibold text-white bg-[#C8282B] rounded-md"
                 >
-                  PDF Aç
+                  {t('openPdf')}
                 </button>
                 <button
                   type="button"
                   onClick={() => handleOpenTemplate('report-template')}
                   className="h-9 px-4 text-[13px] font-medium bg-white dark:bg-[#171A21] border border-[#E4E6EB] dark:border-[#282D38] rounded-md text-[#14161A] dark:text-[#F1F3F6]"
                 >
-                  Şablon Aç
+                  {t('openTemplateBtn')}
                 </button>
               </div>
             </div>
@@ -1250,7 +1272,7 @@ export default function App() {
         onClose={() => setCreateModalOpen(false)}
         onCreated={async (name, bytes) => {
           await openPdfBytes(name, bytes, { switchToEditor: true });
-          showToast(`${name} oluşturuldu.`);
+          showToast(t('toastCreated', { name }));
         }}
       />
 
@@ -1287,7 +1309,7 @@ export default function App() {
         onSave={(nextProfile) => {
           setUserProfile(nextProfile);
           saveUserProfile(nextProfile);
-          showToast('Kullanıcı bilgileri kaydedildi.');
+          showToast(t('toastProfileSaved'));
         }}
       />
 
@@ -1303,16 +1325,12 @@ export default function App() {
         aiEnabled={appPrefs.aiEnabled}
         onToggleAi={(enabled) => {
           updateAppPrefs({ aiEnabled: enabled });
-          showToast(
-            enabled ? 'Yapay zeka asistanı açıldı.' : 'Yapay zeka asistanı kapatıldı.'
-          );
+          showToast(enabled ? t('toastAiOn') : t('toastAiOff'));
         }}
         spellCheckEnabled={appPrefs.spellCheckEnabled}
         onToggleSpellCheck={(enabled) => {
           updateAppPrefs({ spellCheckEnabled: enabled });
-          showToast(
-            enabled ? 'Yazım yanlışı düzeltici açıldı.' : 'Yazım yanlışı düzeltici kapatıldı.'
-          );
+          showToast(enabled ? t('toastSpellOn') : t('toastSpellOff'));
         }}
         defaultHandlerStatus={appPrefs.defaultPdfHandlerStatus}
         onOpenDefaultHandler={() => setDefaultHandlerModalOpen(true)}
@@ -1324,7 +1342,7 @@ export default function App() {
         onClearRecents={() => {
           setRecents([]);
           saveRecentDocs([]);
-          showToast('Son açılan belgeler temizlendi.');
+          showToast(t('toastHistoryCleared'));
         }}
       />
 

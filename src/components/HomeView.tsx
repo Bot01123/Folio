@@ -11,6 +11,7 @@ import {
 import type { RecentDocEntry, UserProfile, WorkspaceView } from '../types/pdf';
 import { TEMPLATE_DOC_LIST } from '../utils/samplePdfs';
 import { formatBytes, formatDateTr } from '../utils/pdfMath';
+import { useI18n } from '../i18n';
 
 interface HomeViewProps {
   userProfile: UserProfile;
@@ -35,7 +36,26 @@ export function HomeView({
   onOpenFillSign,
   onFileDropped,
 }: HomeViewProps) {
-  const hasProfile = Boolean(userProfile.fullName || userProfile.company || userProfile.email);
+  const { t, bcp47 } = useI18n();
+  const fullName = userProfile.fullName.trim();
+  const hasProfile = Boolean(fullName);
+
+  const getTemplateCopy = (id: string, fallbackTitle: string, fallbackSub: string) => {
+    if (id === 'report-template') return { title: t('tplReportTitle'), subtitle: t('tplReportSub') };
+    if (id === 'service-contract') return { title: t('tplContractTitle'), subtitle: t('tplContractSub') };
+    if (id === 'application-form') return { title: t('tplFormTitle'), subtitle: t('tplFormSub') };
+    return { title: fallbackTitle, subtitle: fallbackSub };
+  };
+
+  const formatRecentDate = (iso: string) => {
+    try {
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return formatDateTr(iso);
+      return d.toLocaleDateString(bcp47, { day: '2-digit', month: 'short', year: 'numeric' });
+    } catch {
+      return formatDateTr(iso);
+    }
+  };
 
   return (
     <main className="flex-1 overflow-y-auto bg-[#F3F4F6] dark:bg-[#0F1115]">
@@ -45,12 +65,10 @@ export function HomeView({
           <div className="lg:col-span-7 flex flex-col justify-between gap-6">
             <div className="space-y-3">
               <h1 className="font-display text-[32px] md:text-[38px] font-bold tracking-tight text-[#14161A] dark:text-[#F1F3F6] leading-[1.12] [text-wrap:balance]">
-                {userProfile.fullName
-                  ? `Hoş geldiniz, ${userProfile.fullName}.`
-                  : 'Belgelerinizi masaüstü hassasiyetinde düzenleyin, imzalayın ve yönetin.'}
+                {fullName ? t('heroWelcome', { name: fullName }) : t('heroTitle')}
               </h1>
               <p className="text-[15px] text-[#525866] dark:text-[#A6ADBB] leading-relaxed max-w-[60ch]">
-                PDF görüntüleme, metin ve görsel düzenleme, AcroForm oluşturma, kalıcı sansürleme, dosya birleştirme, karşılaştırma ve baskı öncesi denetim — tamamı cihazınızda çevrimdışı çalışır.
+                {t('heroSubtitle')}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-3">
@@ -60,7 +78,7 @@ export function HomeView({
                 className="h-10 px-5 inline-flex items-center gap-2 text-[13.5px] font-semibold text-white bg-[#C8282B] hover:bg-[#A91F22] dark:bg-[#E04346] dark:hover:bg-[#C8282B] rounded-md transition-colors whitespace-nowrap"
               >
                 <FolderOpen className="w-4 h-4" aria-hidden="true" />
-                PDF Aç
+                {t('openPdf')}
               </button>
               <button
                 type="button"
@@ -68,7 +86,7 @@ export function HomeView({
                 className="h-10 px-4 inline-flex items-center gap-2 text-[13.5px] font-medium text-[#14161A] dark:text-[#F1F3F6] bg-white dark:bg-[#171A21] border border-[#E4E6EB] dark:border-[#282D38] hover:border-[#9CA3AF] rounded-md transition-colors whitespace-nowrap"
               >
                 <FilePlus2 className="w-4 h-4" aria-hidden="true" />
-                Yeni PDF Oluştur
+                {t('createNewPdf')}
               </button>
               <button
                 type="button"
@@ -76,7 +94,7 @@ export function HomeView({
                 className="h-10 px-4 inline-flex items-center gap-2 text-[13.5px] font-medium text-[#525866] dark:text-[#A6ADBB] bg-white dark:bg-[#171A21] border border-[#E4E6EB] dark:border-[#282D38] hover:border-[#9CA3AF] hover:text-[#14161A] dark:hover:text-white rounded-md transition-colors whitespace-nowrap"
               >
                 <User className="w-4 h-4" aria-hidden="true" />
-                {hasProfile ? 'Bilgilerimi Düzenle' : 'Kullanıcı Bilgilerim'}
+                {hasProfile ? t('editMyInfo') : t('myInfo')}
               </button>
             </div>
           </div>
@@ -94,10 +112,10 @@ export function HomeView({
             </div>
             <div className="space-y-1">
               <div className="font-semibold text-[14.5px] text-[#14161A] dark:text-white">
-                PDF veya görsel bırakın
+                {t('dropTitle')}
               </div>
               <p className="text-[12.5px] text-[#6E7485] dark:text-[#7E8696]">
-                Dosyalarınız cihazınızda işlenir, sunucuya yüklenmez.
+                {t('dropSubtitle')}
               </p>
             </div>
           </div>
@@ -106,31 +124,31 @@ export function HomeView({
         {/* Quick workflows row */}
         <section className="space-y-4">
           <h2 className="font-display text-[17px] font-semibold text-[#14161A] dark:text-[#F1F3F6]">
-            Hızlı İş Akışları
+            {t('quickWorkflows')}
           </h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {[
               {
-                title: 'Sayfaları Düzenle',
-                desc: 'Sırala, döndür, çoğalt, böl ve ayıkla.',
+                title: t('wfOrganizeTitle'),
+                desc: t('wfOrganizeDesc'),
                 icon: LayoutGrid,
                 onClick: () => onNavigateView('organize'),
               },
               {
-                title: 'Doldur ve İmzala',
-                desc: 'İmza çiz, kaydet ve forma yerleştir.',
+                title: t('wfFillSignTitle'),
+                desc: t('wfFillSignDesc'),
                 icon: PenTool,
                 onClick: onOpenFillSign,
               },
               {
-                title: 'Dosyaları Birleştir',
-                desc: 'Çoklu PDF ve görselleri tek belgede topla.',
+                title: t('wfCombineTitle'),
+                desc: t('wfCombineDesc'),
                 icon: Files,
                 onClick: () => onNavigateView('combine'),
               },
               {
-                title: 'Dosyaları Karşılaştır',
-                desc: 'İki sürüm arasındaki metin farklarını bul.',
+                title: t('wfCompareTitle'),
+                desc: t('wfCompareDesc'),
                 icon: GitCompareArrows,
                 onClick: () => onNavigateView('compare'),
               },
@@ -158,17 +176,17 @@ export function HomeView({
           </div>
         </section>
 
-        {/* User-Driven Templates (no fake hardcoded names/numbers!) */}
+        {/* User-Driven Templates */}
         <section className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2">
             <div>
               <h2 className="font-display text-[17px] font-semibold text-[#14161A] dark:text-[#F1F3F6]">
-                Boş Şablonlardan Başla
+                {t('templatesHeading')}
               </h2>
               <p className="text-[12.5px] text-[#6E7485] dark:text-[#7E8696] mt-0.5">
                 {hasProfile
-                  ? `Kayıtlı bilgileriniz şablonlara otomatik aktarılır (${[userProfile.fullName, userProfile.company].filter(Boolean).join(' · ')}).`
-                  : 'İsterseniz Kullanıcı Bilgilerim bölümünden ad, kurum ve iletişim bilgilerinizi girerek şablonları otomatik doldurabilirsiniz.'}
+                  ? t('templatesWithProfile', { name: fullName })
+                  : t('templatesWithoutProfile')}
               </p>
             </div>
             <button
@@ -176,46 +194,49 @@ export function HomeView({
               onClick={() => onNavigateView('tools')}
               className="text-[13px] font-medium text-[#C8282B] dark:text-[#FF8A8C] hover:underline whitespace-nowrap shrink-0"
             >
-              Tüm araçları incele
+              {t('browseAllTools')}
             </button>
           </div>
           <div className="bg-white dark:bg-[#171A21] border border-[#E4E6EB] dark:border-[#282D38] rounded-lg divide-y divide-[#E4E6EB] dark:divide-[#282D38]">
-            {TEMPLATE_DOC_LIST.map((tpl) => (
-              <div
-                key={tpl.id}
-                className="px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-[#FAFAFB] dark:hover:bg-[#1E222B]/60 transition-colors"
-              >
-                <div className="min-w-0">
-                  <div className="font-semibold text-[14px] text-[#14161A] dark:text-[#F1F3F6] truncate">
-                    {tpl.title}
-                  </div>
-                  <div className="text-[12.5px] text-[#6E7485] dark:text-[#7E8696] mt-0.5 flex flex-wrap items-center gap-x-2">
-                    <span className="font-mono">{tpl.fileName}</span>
-                    <span aria-hidden="true">·</span>
-                    <span>{tpl.subtitle}</span>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onOpenTemplate(tpl.id)}
-                  className="h-8 px-4 text-[12.5px] font-medium text-[#14161A] dark:text-[#F1F3F6] bg-[#F3F4F6] hover:bg-[#E5E7EB] dark:bg-[#1E222B] dark:hover:bg-[#2F3542] rounded-md whitespace-nowrap shrink-0 transition-colors"
+            {TEMPLATE_DOC_LIST.map((tpl) => {
+              const copy = getTemplateCopy(tpl.id, tpl.title, tpl.subtitle);
+              return (
+                <div
+                  key={tpl.id}
+                  className="px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-[#FAFAFB] dark:hover:bg-[#1E222B]/60 transition-colors"
                 >
-                  Şablonu Aç
-                </button>
-              </div>
-            ))}
+                  <div className="min-w-0">
+                    <div className="font-semibold text-[14px] text-[#14161A] dark:text-[#F1F3F6] truncate">
+                      {copy.title}
+                    </div>
+                    <div className="text-[12.5px] text-[#6E7485] dark:text-[#7E8696] mt-0.5 flex flex-wrap items-center gap-x-2">
+                      <span className="font-mono">{tpl.fileName}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{copy.subtitle}</span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onOpenTemplate(tpl.id)}
+                    className="h-8 px-4 text-[12.5px] font-medium text-[#14161A] dark:text-[#F1F3F6] bg-[#F3F4F6] hover:bg-[#E5E7EB] dark:bg-[#1E222B] dark:hover:bg-[#2F3542] rounded-md whitespace-nowrap shrink-0 transition-colors"
+                  >
+                    {t('openTemplate')}
+                  </button>
+                </div>
+              );
+            })}
           </div>
         </section>
 
-        {/* Recent documents (real user files only!) */}
+        {/* Recent documents */}
         <section className="space-y-4">
           <h2 className="font-display text-[17px] font-semibold text-[#14161A] dark:text-[#F1F3F6]">
-            Son Açılan Belgeler
+            {t('recentsHeading')}
           </h2>
           {recents.length === 0 ? (
             <div className="bg-white dark:bg-[#171A21] border border-[#E4E6EB] dark:border-[#282D38] rounded-lg px-6 py-8 text-center">
               <p className="text-[13.5px] text-[#6E7485] dark:text-[#7E8696]">
-                Henüz açılmış veya oluşturulmuş bir belgeniz yok. Bilgisayarınızdan bir PDF açtığınızda veya yeni bir belge oluşturduğunuzda burada listelenir.
+                {t('recentsEmpty')}
               </p>
             </div>
           ) : (
@@ -223,11 +244,11 @@ export function HomeView({
               <table className="w-full text-left text-[13px]">
                 <thead className="border-b border-[#E4E6EB] dark:border-[#282D38] text-[12px] text-[#6E7485] dark:text-[#7E8696]">
                   <tr>
-                    <th className="py-2.5 px-5 font-medium">Dosya Adı</th>
-                    <th className="py-2.5 px-4 font-medium">Yazar</th>
-                    <th className="py-2.5 px-4 font-medium text-right">Sayfa</th>
-                    <th className="py-2.5 px-4 font-medium text-right">Boyut</th>
-                    <th className="py-2.5 px-5 font-medium text-right">Tarih</th>
+                    <th className="py-2.5 px-5 font-medium">{t('colFileName')}</th>
+                    <th className="py-2.5 px-4 font-medium">{t('colAuthor')}</th>
+                    <th className="py-2.5 px-4 font-medium text-right">{t('colPages')}</th>
+                    <th className="py-2.5 px-4 font-medium text-right">{t('colSize')}</th>
+                    <th className="py-2.5 px-5 font-medium text-right">{t('colDate')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E4E6EB] dark:divide-[#282D38]">
@@ -250,7 +271,7 @@ export function HomeView({
                         {formatBytes(r.sizeBytes)}
                       </td>
                       <td className="py-2.5 px-5 font-mono tabular-nums text-right text-[#6E7485] dark:text-[#7E8696]">
-                        {formatDateTr(r.lastOpened)}
+                        {formatRecentDate(r.lastOpened)}
                       </td>
                     </tr>
                   ))}

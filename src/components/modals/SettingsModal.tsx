@@ -1,5 +1,6 @@
 import {
   FileCheck2,
+  Globe,
   Keyboard,
   Moon,
   RotateCcw,
@@ -10,7 +11,13 @@ import {
   User,
   X,
 } from 'lucide-react';
-import type { DefaultHandlerStatus, PageViewMode, UserProfile } from '../../types/pdf';
+import type {
+  AppLanguage,
+  DefaultHandlerStatus,
+  PageViewMode,
+  UserProfile,
+} from '../../types/pdf';
+import { LANGUAGE_OPTIONS, useI18n } from '../../i18n';
 
 interface SettingsModalProps {
   open: boolean;
@@ -105,21 +112,23 @@ export function SettingsModal({
   signaturesCount,
   onClearRecents,
 }: SettingsModalProps) {
+  const { lang, setLang, t } = useI18n();
+
   if (!open) return null;
 
-  const profileSummary = [userProfile.fullName, userProfile.company].filter(Boolean).join(' · ');
+  const profileSummary = userProfile.fullName.trim();
   const handlerSummary =
     defaultHandlerStatus === 'granted'
-      ? 'Varsayılan PDF açıcı izni verildi'
+      ? t('handlerGranted')
       : defaultHandlerStatus === 'dismissed'
-        ? 'Şimdilik ertelendi'
-        : 'Henüz ayarlanmadı';
+        ? t('handlerDismissed')
+        : t('handlerUnset');
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Ayarlar"
+      aria-label={t('settings')}
       onClick={onClose}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
     >
@@ -129,12 +138,12 @@ export function SettingsModal({
       >
         <div className="px-5 h-13 flex items-center justify-between border-b border-[#E4E6EB] dark:border-[#282D38] shrink-0">
           <h2 className="font-display text-[16px] font-semibold text-[#14161A] dark:text-white">
-            Ayarlar
+            {t('settings')}
           </h2>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Ayarları kapat"
+            aria-label={t('close')}
             className="p-1 text-[#6E7485] hover:text-[#14161A] dark:hover:text-white rounded-md"
           >
             <X className="w-4 h-4" aria-hidden="true" />
@@ -142,20 +151,43 @@ export function SettingsModal({
         </div>
 
         <div className="p-5 space-y-5 text-[13px] overflow-y-auto">
+          {/* App Language */}
+          <div className="flex items-center justify-between gap-4">
+            <label
+              htmlFor="settings-language"
+              className="inline-flex items-center gap-2 text-[12.5px] font-semibold text-[#14161A] dark:text-[#F1F3F6]"
+            >
+              <Globe className="w-4 h-4 text-[#C8282B] dark:text-[#FF8A8C]" aria-hidden="true" />
+              <span>{t('settingsLanguage')}</span>
+            </label>
+            <select
+              id="settings-language"
+              value={lang}
+              onChange={(e) => setLang(e.target.value as AppLanguage)}
+              className="h-9 min-w-[180px] px-2.5 text-[12.5px] font-medium bg-[#F7F8FA] dark:bg-[#0F1115] text-[#14161A] dark:text-[#F1F3F6] border border-[#E4E6EB] dark:border-[#282D38] rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8282B]"
+            >
+              {LANGUAGE_OPTIONS.map((option) => (
+                <option key={option.code} value={option.code}>
+                  {option.nativeName}
+                </option>
+              ))}
+            </select>
+          </div>
+
           {/* AI & Spellcheck toggles */}
           <div className="divide-y divide-[#E4E6EB] dark:divide-[#282D38] px-3 bg-[#F7F8FA] dark:bg-[#0F1115] rounded-lg border border-[#E4E6EB] dark:border-[#282D38]">
             <ToggleRow
               icon={Sparkles}
-              label="Yapay Zeka Yazı Asistanı"
-              description="Yazarken devam önerileri verir, metin yazar ve düzenler."
+              label={t('settingsAiLabel')}
+              description={t('settingsAiDesc')}
               checked={aiEnabled}
               onChange={onToggleAi}
               accentClass="text-[#C8282B] dark:text-[#FF8A8C]"
             />
             <ToggleRow
               icon={SpellCheck}
-              label="Yazım Yanlışı Düzeltici"
-              description="Word tarzı kırmızı dalgalı alt çizgi ve tek tıkla düzeltme."
+              label={t('settingsSpellLabel')}
+              description={t('settingsSpellDesc')}
               checked={spellCheckEnabled}
               onChange={onToggleSpellCheck}
               accentClass="text-[#2563EB] dark:text-[#60A5FA]"
@@ -165,7 +197,7 @@ export function SettingsModal({
           {/* Appearance */}
           <div className="space-y-2">
             <div className="text-[12px] font-semibold text-[#525866] dark:text-[#A6ADBB]">
-              Görünüm Teması
+              {t('settingsTheme')}
             </div>
             <div className="grid grid-cols-2 gap-1.5 p-1 bg-[#F3F4F6] dark:bg-[#0F1115] rounded-lg border border-[#E4E6EB] dark:border-[#282D38]">
               <button
@@ -178,7 +210,7 @@ export function SettingsModal({
                 }`}
               >
                 <Sun className="w-3.5 h-3.5" aria-hidden="true" />
-                Açık
+                {t('settingsThemeLight')}
               </button>
               <button
                 type="button"
@@ -190,7 +222,7 @@ export function SettingsModal({
                 }`}
               >
                 <Moon className="w-3.5 h-3.5" aria-hidden="true" />
-                Koyu
+                {t('settingsThemeDark')}
               </button>
             </div>
           </div>
@@ -198,14 +230,14 @@ export function SettingsModal({
           {/* Default View Mode */}
           <div className="space-y-2">
             <div className="text-[12px] font-semibold text-[#525866] dark:text-[#A6ADBB]">
-              Sayfa Görünümü
+              {t('settingsViewMode')}
             </div>
             <div className="grid grid-cols-3 gap-1.5 p-1 bg-[#F3F4F6] dark:bg-[#0F1115] rounded-lg border border-[#E4E6EB] dark:border-[#282D38]">
               {(
                 [
-                  { id: 'continuous', label: 'Sürekli' },
-                  { id: 'single', label: 'Tek Sayfa' },
-                  { id: 'two-page', label: 'Çift Sayfa' },
+                  { id: 'continuous', label: t('viewContinuous') },
+                  { id: 'single', label: t('viewSingle') },
+                  { id: 'two-page', label: t('viewTwoPage') },
                 ] as const
               ).map((m) => (
                 <button
@@ -230,7 +262,7 @@ export function SettingsModal({
               htmlFor="settings-measure-unit"
               className="text-[12.5px] font-medium text-[#14161A] dark:text-[#F1F3F6]"
             >
-              Ölçüm Birimi
+              {t('settingsMeasureUnit')}
             </label>
             <select
               id="settings-measure-unit"
@@ -238,10 +270,10 @@ export function SettingsModal({
               onChange={(e) => onSetMeasureUnit(e.target.value as 'mm' | 'cm' | 'in' | 'pt')}
               className="h-8 px-2.5 text-[12.5px] bg-[#F7F8FA] dark:bg-[#0F1115] text-[#14161A] dark:text-[#F1F3F6] border border-[#E4E6EB] dark:border-[#282D38] rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8282B]"
             >
-              <option value="mm">Milimetre (mm)</option>
-              <option value="cm">Santimetre (cm)</option>
-              <option value="in">İnç (in)</option>
-              <option value="pt">Punto (pt)</option>
+              <option value="mm">{t('unitMm')}</option>
+              <option value="cm">{t('unitCm')}</option>
+              <option value="in">{t('unitIn')}</option>
+              <option value="pt">{t('unitPt')}</option>
             </select>
           </div>
 
@@ -259,7 +291,7 @@ export function SettingsModal({
                 <FileCheck2 className="w-4 h-4 text-[#C8282B] shrink-0" aria-hidden="true" />
                 <div className="min-w-0">
                   <div className="font-medium text-[13px] text-[#14161A] dark:text-white">
-                    Varsayılan PDF Açıcı
+                    {t('settingsDefaultHandler')}
                   </div>
                   <div className="text-[11.5px] text-[#6E7485] dark:text-[#7E8696] truncate">
                     {handlerSummary}
@@ -267,7 +299,7 @@ export function SettingsModal({
                 </div>
               </div>
               <span className="text-[12px] font-medium text-[#C8282B] dark:text-[#FF8A8C] shrink-0">
-                Yönet
+                {t('manage')}
               </span>
             </button>
 
@@ -283,15 +315,15 @@ export function SettingsModal({
                 <User className="w-4 h-4 text-[#C8282B] shrink-0" aria-hidden="true" />
                 <div className="min-w-0">
                   <div className="font-medium text-[13px] text-[#14161A] dark:text-white">
-                    Kullanıcı Bilgileri
+                    {t('settingsProfileTitle')}
                   </div>
                   <div className="text-[11.5px] text-[#6E7485] dark:text-[#7E8696] truncate">
-                    {profileSummary || 'Henüz bilgi girilmedi'}
+                    {profileSummary || t('settingsProfileEmpty')}
                   </div>
                 </div>
               </div>
               <span className="text-[12px] font-medium text-[#C8282B] dark:text-[#FF8A8C] shrink-0">
-                Düzenle
+                {t('edit')}
               </span>
             </button>
 
@@ -306,7 +338,7 @@ export function SettingsModal({
               <div className="flex items-center gap-2.5">
                 <Keyboard className="w-4 h-4 text-[#525866] dark:text-[#A6ADBB] shrink-0" aria-hidden="true" />
                 <span className="font-medium text-[13px] text-[#14161A] dark:text-white">
-                  Klavye Kısayolları
+                  {t('settingsShortcuts')}
                 </span>
               </div>
               <kbd className="font-mono text-[11px] text-[#6E7485]">?</kbd>
@@ -316,7 +348,7 @@ export function SettingsModal({
           {/* Local Data */}
           <div className="pt-3 border-t border-[#E4E6EB] dark:border-[#282D38] flex items-center justify-between gap-3">
             <div className="text-[11.5px] text-[#6E7485] dark:text-[#7E8696] tabular-nums">
-              {recentsCount} son belge · {signaturesCount} kayıtlı imza
+              {t('settingsRecentsSummary', { recents: recentsCount, sigs: signaturesCount })}
             </div>
             <button
               type="button"
@@ -325,13 +357,13 @@ export function SettingsModal({
               className="h-8 px-3 inline-flex items-center gap-1.5 text-[12px] font-medium text-[#C8282B] dark:text-[#FF8A8C] border border-[#E4E6EB] dark:border-[#282D38] hover:border-[#C8282B] rounded-md disabled:opacity-40 whitespace-nowrap"
             >
               <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-              Geçmişi Temizle
+              {t('clearHistory')}
             </button>
           </div>
 
           <div className="flex items-center gap-1.5 text-[11px] text-[#6E7485] dark:text-[#7E8696]">
             <RotateCcw className="w-3 h-3 shrink-0" aria-hidden="true" />
-            <span>Ayarlarınız cihazınızda yerel olarak saklanır.</span>
+            <span>{t('settingsLocalNote')}</span>
           </div>
         </div>
       </div>

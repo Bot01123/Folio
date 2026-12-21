@@ -13,6 +13,7 @@ import {
 import type { AiWriteMode, PdfAnnotation, PdfTabDocument, SpellIssue } from '../types/pdf';
 import { requestAiSpellcheck, requestAiWrite } from '../utils/aiClient';
 import { applyAllSpellFixes, applySpellFix, findSpellIssues, resolveAiIssuesToSpans } from '../utils/spellCheck';
+import { useI18n } from '../i18n';
 
 interface AiAssistantPanelProps {
   doc: PdfTabDocument;
@@ -26,15 +27,6 @@ interface AiAssistantPanelProps {
   onUpdateAnnotationText: (id: string, text: string) => void;
 }
 
-const MODE_OPTIONS: Array<{ id: AiWriteMode; label: string }> = [
-  { id: 'draft', label: 'Taslak Yaz' },
-  { id: 'formal', label: 'Resmileştir' },
-  { id: 'summarize', label: 'Özetle' },
-  { id: 'expand', label: 'Genişlet' },
-  { id: 'simplify', label: 'Sadeleştir' },
-  { id: 'rewrite', label: 'Yeniden Yaz' },
-];
-
 export function AiAssistantPanel({
   doc,
   currentPage,
@@ -46,6 +38,7 @@ export function AiAssistantPanel({
   onAddTextToPage,
   onUpdateAnnotationText,
 }: AiAssistantPanelProps) {
+  const { lang, bcp47, t } = useI18n();
   const [prompt, setPrompt] = useState('');
   const [mode, setMode] = useState<AiWriteMode>('draft');
   const [outputText, setOutputText] = useState('');
@@ -57,14 +50,23 @@ export function AiAssistantPanel({
   const [aiIssues, setAiIssues] = useState<SpellIssue[]>([]);
   const [spellCheckedOnce, setSpellCheckedOnce] = useState(false);
 
+  const modeOptions: Array<{ id: AiWriteMode; label: string }> = [
+    { id: 'draft', label: t('modeDraft') },
+    { id: 'formal', label: t('modeFormal') },
+    { id: 'summarize', label: t('modeSummarize') },
+    { id: 'expand', label: t('modeExpand') },
+    { id: 'simplify', label: t('modeSimplify') },
+    { id: 'rewrite', label: t('modeRewrite') },
+  ];
+
   const isTextSelected = selectedAnnot && (selectedAnnot.kind === 'text' || selectedAnnot.kind === 'note');
   const targetText = isTextSelected
     ? selectedAnnot.text || ''
     : doc.pages[currentPage]?.text || '';
 
   const localIssues = useMemo(
-    () => (spellCheckEnabled ? findSpellIssues(targetText) : []),
-    [spellCheckEnabled, targetText],
+    () => (spellCheckEnabled && lang === 'tr' ? findSpellIssues(targetText) : []),
+    [spellCheckEnabled, lang, targetText],
   );
 
   const combinedIssues = useMemo(() => {
@@ -83,11 +85,11 @@ export function AiAssistantPanel({
   const handleGenerate = async () => {
     if (!aiEnabled) return;
     if (mode === 'draft' && !prompt.trim()) {
-      setError('Lütfen ne yazılacağını kısaca yazın.');
+      setError(t('aiPromptPanelPlaceholder'));
       return;
     }
     if (mode !== 'draft' && !targetText.trim() && !prompt.trim()) {
-      setError('Düzenlenecek bir metin kutusu seçin veya aktif sayfada metin olsun.');
+      setError(t('aiNoText'));
       return;
     }
 
@@ -99,10 +101,11 @@ export function AiAssistantPanel({
         prompt: prompt.trim() || undefined,
         text: mode === 'draft' && !isTextSelected ? undefined : targetText.trim() || undefined,
         title: doc.metadata.title || doc.name,
+        language: lang,
       });
       setOutputText(result);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Yapay zeka yanıtı alınamadı.');
+      setError(err instanceof Error ? err.message : 'Error');
     } finally {
       setBusy(false);
     }
@@ -113,12 +116,12 @@ export function AiAssistantPanel({
     setSpellBusy(true);
     setError('');
     try {
-      const found = await requestAiSpellcheck({ text: targetText });
+      const found = await requestAiSpellcheck({ text: targetText, language: lang });
       const merged = resolveAiIssuesToSpans(targetText, found, localIssues);
       setAiIssues(merged.filter((x) => x.source === 'ai'));
       setSpellCheckedOnce(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'AI yazım denetimi başarısız oldu.');
+      setError(err instanceof Error ? err.message : 'Error');
     } finally {
       setSpellBusy(false);
     }
@@ -142,13 +145,13 @@ export function AiAssistantPanel({
         <div className="flex items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[#14161A] dark:text-white">
             <Sparkles className="w-3.5 h-3.5 text-[#C8282B] dark:text-[#FF8A8C]" aria-hidden="true" />
-            Yapay Zeka Asistanı
+            {t('aiAssistantLabel')}
           </span>
           <button
             type="button"
             role="switch"
             aria-checked={aiEnabled}
-            aria-label="Yapay zeka asistanını aç veya kapat"
+            aria-label={t('aiAssistantLabel')}
             onClick={() => onToggleAi(!aiEnabled)}
             className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
               aiEnabled ? 'bg-[#C8282B] dark:bg-[#E04346]' : 'bg-[#CBD5E1] dark:bg-[#2F3542]'
@@ -165,13 +168,13 @@ export function AiAssistantPanel({
         <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#E4E6EB] dark:border-[#282D38]">
           <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[#14161A] dark:text-white">
             <SpellCheck className="w-3.5 h-3.5 text-[#2563EB] dark:text-[#60A5FA]" aria-hidden="true" />
-            Yazım Denetimi
+            {t('spellCheckLabel')}
           </span>
           <button
             type="button"
             role="switch"
             aria-checked={spellCheckEnabled}
-            aria-label="Yazım yanlışı düzelticiyi aç veya kapat"
+            aria-label={t('spellCheckLabel')}
             onClick={() => onToggleSpellCheck(!spellCheckEnabled)}
             className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
               spellCheckEnabled ? 'bg-[#2563EB] dark:bg-[#3B82F6]' : 'bg-[#CBD5E1] dark:bg-[#2F3542]'
@@ -189,29 +192,25 @@ export function AiAssistantPanel({
       {/* AI Writer Section */}
       {!aiEnabled ? (
         <div className="p-3 rounded-lg bg-[#F3F4F6] dark:bg-[#0F1115] border border-[#E4E6EB] dark:border-[#282D38] space-y-2.5 text-[12px] text-[#525866] dark:text-[#A6ADBB]">
-          <p className="leading-relaxed">
-            Yapay zeka yazı asistanı şu anda kapalı. Yazarken öneri almak veya metin yazdırmak için istediğiniz zaman yeniden açabilirsiniz.
-          </p>
+          <p className="leading-relaxed">{t('aiDisabledDesc')}</p>
           <button type="button" onClick={() => onToggleAi(true)} className={secondaryBtn}>
             <Sparkles className="w-3.5 h-3.5 text-[#C8282B] dark:text-[#FF8A8C]" aria-hidden="true" />
-            Yapay Zekayı Etkinleştir
+            {t('aiEnableBtn')}
           </button>
         </div>
       ) : (
         <div className="space-y-3">
           <div className="flex items-center gap-1.5 text-[12px] font-semibold text-[#14161A] dark:text-white">
             <Wand2 className="w-3.5 h-3.5 text-[#C8282B] dark:text-[#FF8A8C]" aria-hidden="true" />
-            <span>Metin Yazdır / Düzenle</span>
+            <span>{t('aiWriteHeading')}</span>
           </div>
 
           <div className="text-[11px] text-[#6E7485] dark:text-[#7E8696]">
-            {isTextSelected
-              ? 'Kaynak: Seçili metin / not kutusu'
-              : `Kaynak: Sayfa ${currentPage + 1} metni`}
+            {isTextSelected ? t('aiSourceSelected') : t('aiSourcePage', { page: currentPage + 1 })}
           </div>
 
           <div className="grid grid-cols-2 gap-1.5">
-            {MODE_OPTIONS.map((m) => (
+            {modeOptions.map((m) => (
               <button
                 key={m.id}
                 type="button"
@@ -229,14 +228,12 @@ export function AiAssistantPanel({
 
           <textarea
             rows={3}
-            lang="tr"
+            lang={bcp47}
             spellCheck={spellCheckEnabled}
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
             placeholder={
-              mode === 'draft'
-                ? 'Örn. Müşteri toplantısı sonrası kısa bir teşekkür ve aksiyon özeti yaz...'
-                : 'Ek yönerge (isteğe bağlı)...'
+              mode === 'draft' ? t('aiPromptPanelPlaceholder') : t('aiExtraPlaceholder')
             }
             className={`${inputCls} resize-y leading-snug`}
           />
@@ -245,12 +242,12 @@ export function AiAssistantPanel({
             {busy ? (
               <>
                 <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                Hazırlanıyor...
+                {t('aiPreparing')}
               </>
             ) : (
               <>
                 <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-                {mode === 'draft' ? 'Metni Yazdır' : 'Uygula'}
+                {mode === 'draft' ? t('aiWriteBtn') : t('aiApply')}
               </>
             )}
           </button>
@@ -264,11 +261,11 @@ export function AiAssistantPanel({
           {outputText && (
             <div className="space-y-2 pt-2 border-t border-[#E4E6EB] dark:border-[#282D38]">
               <div className="text-[11px] font-medium text-[#525866] dark:text-[#A6ADBB]">
-                Oluşturulan Metin
+                {t('aiResultHeading')}
               </div>
               <textarea
                 rows={5}
-                lang="tr"
+                lang={bcp47}
                 spellCheck={spellCheckEnabled}
                 value={outputText}
                 onChange={(e) => setOutputText(e.target.value)}
@@ -281,7 +278,7 @@ export function AiAssistantPanel({
                   className="h-8 px-2 inline-flex items-center justify-center gap-1 text-[11.5px] font-semibold text-white bg-[#14161A] dark:bg-white dark:text-[#14161A] rounded-md"
                 >
                   <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                  Sayfaya Ekle
+                  {t('aiAddToPage')}
                 </button>
                 <button
                   type="button"
@@ -291,12 +288,12 @@ export function AiAssistantPanel({
                   {copied ? (
                     <>
                       <Check className="w-3.5 h-3.5 text-[#16A34A]" aria-hidden="true" />
-                      Kopyalandı
+                      {t('aiCopied')}
                     </>
                   ) : (
                     <>
                       <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                      Kopyala
+                      {t('aiCopy')}
                     </>
                   )}
                 </button>
@@ -308,7 +305,7 @@ export function AiAssistantPanel({
                   className={secondaryBtn}
                 >
                   <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-                  Seçili Kutuyu Değiştir
+                  {t('aiReplaceSelected')}
                 </button>
               )}
             </div>
@@ -322,10 +319,10 @@ export function AiAssistantPanel({
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#14161A] dark:text-white">
               <SpellCheck className="w-3.5 h-3.5 text-[#2563EB] dark:text-[#60A5FA]" aria-hidden="true" />
-              Yazım Denetimi
+              {t('spellCheckLabel')}
             </span>
             <span className="text-[11px] font-mono tabular-nums text-[#6E7485]">
-              {combinedIssues.length} bulgu
+              {t('aiFindings', { count: combinedIssues.length })}
             </span>
           </div>
 
@@ -339,12 +336,14 @@ export function AiAssistantPanel({
               {spellBusy ? (
                 <>
                   <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                  Denetleniyor...
+                  {t('aiChecking')}
                 </>
               ) : (
                 <>
                   <SpellCheck className="w-3.5 h-3.5" aria-hidden="true" />
-                  {isTextSelected ? 'Seçili Kutuyu AI Denetle' : `Sayfa ${currentPage + 1}'i AI Denetle`}
+                  {isTextSelected
+                    ? t('aiCheckSelected')
+                    : t('aiCheckPage', { page: currentPage + 1 })}
                 </>
               )}
             </button>
@@ -355,10 +354,10 @@ export function AiAssistantPanel({
               <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               <span>
                 {!targetText.trim()
-                  ? 'Denetlenecek metin bulunamadı.'
+                  ? t('aiNoText')
                   : spellCheckedOnce
-                    ? 'Yazım veya dilbilgisi hatası bulunmadı.'
-                    : 'Hızlı denetimde hata bulunmadı.'}
+                    ? t('aiNoErrorsDeep')
+                    : t('aiNoErrorsFast')}
               </span>
             </div>
           ) : (
@@ -375,7 +374,7 @@ export function AiAssistantPanel({
                   }}
                   className="w-full h-7.5 text-[11.5px] font-semibold rounded-md bg-[#14161A] dark:bg-white text-white dark:text-[#14161A]"
                 >
-                  Tümünü Düzelt ({combinedIssues.length})
+                  {t('fixAll')} ({combinedIssues.length})
                 </button>
               )}
               <ul className="space-y-1.5 max-h-56 overflow-y-auto">
@@ -406,7 +405,7 @@ export function AiAssistantPanel({
                           }}
                           className="text-[11px] font-semibold text-[#C8282B] dark:text-[#FF8A8C] hover:underline shrink-0"
                         >
-                          Düzelt
+                          {t('fix')}
                         </button>
                       )}
                     </div>

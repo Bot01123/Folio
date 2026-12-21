@@ -15,6 +15,7 @@ import {
 import type { LeftSidebarTab, PdfTabDocument } from '../types/pdf';
 import { renderPageToCanvas } from '../utils/pdfEngine';
 import { formatBytes, formatDateTr } from '../utils/pdfMath';
+import { useI18n } from '../i18n';
 
 interface LeftSidebarProps {
   doc: PdfTabDocument;
@@ -133,6 +134,7 @@ export function LeftSidebar({
   onRemoveAttachment,
   onClose,
 }: LeftSidebarProps) {
+  const { t } = useI18n();
   const [newBmTitle, setNewBmTitle] = useState('');
   const [commentFilter, setCommentFilter] = useState<'all' | 'note' | 'highlight' | 'redact'>('all');
   const attachInputRef = useRef<HTMLInputElement | null>(null);
@@ -147,10 +149,10 @@ export function LeftSidebar({
   });
 
   const tabs: Array<{ id: LeftSidebarTab; label: string; short: string; icon: typeof FileText; count?: number }> = [
-    { id: 'thumbnails', label: 'Sayfalar', short: 'Sayfa', icon: FileText },
-    { id: 'bookmarks', label: 'Yer İmleri', short: 'Yer İmi', icon: Bookmark, count: doc.bookmarks.length },
-    { id: 'comments', label: 'Yorumlar', short: 'Yorum', icon: MessageSquare, count: doc.annotations.length },
-    { id: 'attachments', label: 'Ekler', short: 'Ek', icon: Paperclip, count: doc.attachments.length },
+    { id: 'thumbnails', label: t('tabPages'), short: t('tabPages'), icon: FileText },
+    { id: 'bookmarks', label: t('tabBookmarks'), short: t('tabBookmarks'), icon: Bookmark, count: doc.bookmarks.length },
+    { id: 'comments', label: t('tabComments'), short: t('tabComments'), icon: MessageSquare, count: doc.annotations.length },
+    { id: 'attachments', label: t('tabAttachments'), short: t('tabAttachments'), icon: Paperclip, count: doc.attachments.length },
   ];
 
   return (

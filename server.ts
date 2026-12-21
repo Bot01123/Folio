@@ -50,13 +50,30 @@ function sanitizeText(value: unknown, maxLen: number): string {
   return value.trim().slice(0, maxLen);
 }
 
+const LANGUAGE_NAMES: Record<string, string> = {
+  tr: 'Türkçe (Turkish)',
+  en: 'English',
+  es: 'Español (Spanish)',
+  zh: '中文（简体 / Mandarin Chinese）',
+  fr: 'Français (French)',
+  de: 'Deutsch (German)',
+  pt: 'Português (Portuguese)',
+  ja: '日本語 (Japanese)',
+  ru: 'Русский (Russian)',
+};
+
+function resolveLangName(code: unknown): string {
+  if (typeof code === 'string' && LANGUAGE_NAMES[code]) return LANGUAGE_NAMES[code];
+  return LANGUAGE_NAMES.tr;
+}
+
 const WRITE_MODE_INSTRUCTIONS: Record<string, string> = {
-  draft: 'Kullanıcının verdiği yönergeye göre açık, akıcı ve profesyonel Türkçe metin taslağı yaz.',
-  formal: 'Verilen Türkçe metni anlamını bozmadan daha resmi, kurumsal ve özenli bir dille yeniden yaz.',
-  summarize: 'Verilen Türkçe metnin ana noktalarını koruyarak kısa ve net bir özetini çıkar.',
-  expand: 'Verilen Türkçe metni tutarlı, bilgilendirici ve doğal biçimde genişletip detaylandır.',
-  simplify: 'Verilen Türkçe metni herkesin kolayca anlayabileceği sade ve anlaşılır bir dille yeniden yaz.',
-  rewrite: 'Verilen Türkçe metni daha akıcı, güçlü ve okunaklı biçimde yeniden kaleme al.',
+  draft: 'Write clear, fluent, professional text based on the user prompt.',
+  formal: 'Rewrite the text in a more formal, polished, professional tone without altering meaning.',
+  summarize: 'Produce a concise, clear summary preserving the key points.',
+  expand: 'Expand and enrich the text naturally with helpful detail while staying consistent.',
+  simplify: 'Rewrite the text in plain, easy-to-understand language.',
+  rewrite: 'Rewrite the text to be smoother, clearer, and more readable.',
 };
 
 async function startServer() {
@@ -79,6 +96,7 @@ async function startServer() {
 
     const text = sanitizeText(req.body?.text, MAX_TEXT_LENGTH);
     const title = sanitizeText(req.body?.title, 200);
+    const langName = resolveLangName(req.body?.language);
     if (text.length < 8) {
       res.json({ suggestion: '' });
       return;
@@ -89,10 +107,10 @@ async function startServer() {
       const interaction = await client.interactions.create({
         model: AI_MODEL,
         system_instruction:
-          'Sen Folio PDF stüdyosunda çalışan bir Türkçe yazı asistanısın. Kullanıcının yarım kalan veya son cümlesinden sonra gelebilecek doğal, kısa ve anlamlı bir devam önerisi ver. SADECE devam cümlesini veya ifadesini döndür; tırnak işareti, başlık, açıklama veya kullanıcının zaten yazdığı metni tekrarlama. En fazla 1-2 kısa cümle olsun.',
+          `You are a writing assistant inside the Folio PDF studio. Respond strictly in ${langName}. Provide a short, natural continuation following the user's last sentence. Return ONLY the continuation phrase/sentence (1-2 short sentences max); do not add quotes, headings, explanations, or repeat text already written.`,
         input: title
-          ? `Belge başlığı: ${title}\n\nMevcut metin (son kısım):\n${tail}\n\nBu metnin doğal devamı nedir?`
-          : `Mevcut metin (son kısım):\n${tail}\n\nBu metnin doğal devamı nedir?`,
+          ? `Document title: ${title}\n\nCurrent text (ending):\n${tail}\n\nWhat is the natural continuation?`
+          : `Current text (ending):\n${tail}\n\nWhat is the natural continuation?`,
         store: false,
         generation_config: {
           thinking_level: 'minimal',
@@ -122,6 +140,7 @@ async function startServer() {
     const prompt = sanitizeText(req.body?.prompt, MAX_PROMPT_LENGTH);
     const contextText = sanitizeText(req.body?.text, MAX_TEXT_LENGTH);
     const title = sanitizeText(req.body?.title, 200);
+    const langName = resolveLangName(req.body?.language);
 
     if (!prompt && !contextText) {
       res.status(400).json({ error: 'Lütfen bir yönerge veya düzenlenecek metin girin.' });
@@ -129,14 +148,14 @@ async function startServer() {
     }
 
     const parts: string[] = [];
-    if (title) parts.push(`Belge başlığı: ${title}`);
-    if (prompt) parts.push(`Kullanıcı isteği: ${prompt}`);
-    if (contextText) parts.push(`Mevcut metin:\n${contextText}`);
+    if (title) parts.push(`Document title: ${title}`);
+    if (prompt) parts.push(`User request: ${prompt}`);
+    if (contextText) parts.push(`Current text:\n${contextText}`);
 
     try {
       const interaction = await client.interactions.create({
         model: AI_MODEL,
-        system_instruction: `${modeInstruction} Yanıt olarak doğrudan PDF belgesine eklenebilecek temiz Türkçe metni ver. Markdown kod bloğu veya "İşte metniniz:" gibi giriş/kapanış açıklamaları ekleme. Paragraf düzenini temiz tut.`,
+        system_instruction: `${modeInstruction} Write the result strictly in ${langName}. Return clean plain text ready to insert directly into a PDF document. Do not include markdown code blocks or intro/outro commentary.`,
         input: parts.join('\n\n'),
         store: false,
         generation_config: {
@@ -165,6 +184,7 @@ async function startServer() {
     }
 
     const text = sanitizeText(req.body?.text, MAX_TEXT_LENGTH);
+    const langName = resolveLangName(req.body?.language);
     if (!text) {
       res.status(400).json({ error: 'Denetlenecek metin boş olamaz.' });
       return;
@@ -174,8 +194,8 @@ async function startServer() {
       const interaction = await client.interactions.create({
         model: AI_MODEL,
         system_instruction:
-          'Sen titiz bir Türkçe TDK yazım ve dilbilgisi denetleyicisisin. Verilen metindeki gerçek yazım yanlışlarını, ayrı/bitişik yazım hatalarını (de/da, ki, şey vb.), Türkçe karakter eksikliklerini, tekrar eden kelimeleri ve belirgin noktalama/dilbilgisi hatalarını bul. Her hata için metinde birebir geçen `wrong` alt dizgesini, önerilen `suggestion` halini ve kısa Türkçe `reason` açıklamasını döndür. Metinde hata yoksa boş liste döndür. Anlamı değiştiren gereksiz üslup önerileri yapma.',
-        input: `Aşağıdaki Türkçe metni yazım ve dilbilgisi açısından denetle:\n\n${text}`,
+          `You are a strict spelling, spacing, grammar, and punctuation checker. Check the given text (especially for ${langName} conventions, missing diacritics, split/joined words, duplicate words, and obvious punctuation errors). For each real error return the exact substring in \`wrong\`, the corrected \`suggestion\`, and a short \`reason\` written in ${langName}. Return an empty list if there are no errors.`,
+        input: `Check the following text for spelling and grammar issues:\n\n${text}`,
         store: false,
         generation_config: {
           thinking_level: 'low',

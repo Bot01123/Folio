@@ -26,6 +26,7 @@ import {
   Undo2,
 } from 'lucide-react';
 import type { ActiveTool, RightPanelSection } from '../types/pdf';
+import { useI18n } from '../i18n';
 
 interface ToolRibbonProps {
   activeTool: ActiveTool;
@@ -95,6 +96,7 @@ export function ToolRibbon({
   onPrint,
   onTriggerImageUpload,
 }: ToolRibbonProps) {
+  const { t } = useI18n();
   const iconBtn = (active = false) =>
     `inline-flex items-center justify-center w-8 h-8 rounded-md transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8282B] ${
       active
@@ -190,8 +192,8 @@ export function ToolRibbon({
         <button
           type="button"
           onClick={() => onTogglePanel('fill-sign')}
-          aria-label="Doldur ve imzala"
-          title="Doldur ve İmzala"
+          aria-label={t('ribbonSign')}
+          title={t('ribbonSign')}
           className={`inline-flex items-center gap-1.5 h-8 px-2.5 text-[12px] font-medium rounded-md whitespace-nowrap shrink-0 transition-colors ${
             activePanel === 'fill-sign'
               ? 'bg-[#FDF2F2] text-[#C8282B] dark:bg-[#E04346]/20 dark:text-[#FF8A8C]'
@@ -199,14 +201,14 @@ export function ToolRibbon({
           }`}
         >
           <PenTool className="w-3.5 h-3.5" aria-hidden="true" />
-          <span className="hidden xl:inline">İmzala</span>
+          <span className="hidden xl:inline">{t('ribbonSign')}</span>
         </button>
 
         <button
           type="button"
           onClick={() => onTogglePanel('forms')}
-          aria-label="Form hazırla"
-          title="Form Hazırla"
+          aria-label={t('ribbonForms')}
+          title={t('ribbonForms')}
           className={`inline-flex items-center gap-1.5 h-8 px-2.5 text-[12px] font-medium rounded-md whitespace-nowrap shrink-0 transition-colors ${
             activePanel === 'forms'
               ? 'bg-[#FDF2F2] text-[#C8282B] dark:bg-[#E04346]/20 dark:text-[#FF8A8C]'
@@ -214,7 +216,7 @@ export function ToolRibbon({
           }`}
         >
           <FileInput className="w-3.5 h-3.5" aria-hidden="true" />
-          <span className="hidden xl:inline">Formlar</span>
+          <span className="hidden xl:inline">{t('ribbonForms')}</span>
         </button>
       </div>
 
@@ -223,9 +225,9 @@ export function ToolRibbon({
         <button
           type="button"
           onClick={() => onTogglePanel('ai')}
-          aria-label="Yapay Zeka ve Yazım paneli"
+          aria-label={t('ribbonAiTooltip')}
           aria-pressed={activePanel === 'ai'}
-          title="Yapay Zeka ve Yazım"
+          title={t('ribbonAiTooltip')}
           className={iconBtn(activePanel === 'ai')}
         >
           <Sparkles className="w-4 h-4" aria-hidden="true" />

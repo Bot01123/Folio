@@ -13,15 +13,11 @@ export const DEFAULT_APP_PREFS: AppPreferences = {
   aiEnabled: true,
   spellCheckEnabled: true,
   defaultPdfHandlerStatus: 'unset',
+  language: 'tr',
 };
 
 export const EMPTY_USER_PROFILE: UserProfile = {
   fullName: '',
-  title: '',
-  company: '',
-  email: '',
-  phone: '',
-  address: '',
 };
 
 export const DEFAULT_ACTION_PIPELINES: ActionPipeline[] = [
@@ -82,11 +78,6 @@ export function loadUserProfile(): UserProfile {
     const parsed = JSON.parse(raw) as Partial<UserProfile>;
     return {
       fullName: typeof parsed.fullName === 'string' ? parsed.fullName : '',
-      title: typeof parsed.title === 'string' ? parsed.title : '',
-      company: typeof parsed.company === 'string' ? parsed.company : '',
-      email: typeof parsed.email === 'string' ? parsed.email : '',
-      phone: typeof parsed.phone === 'string' ? parsed.phone : '',
-      address: typeof parsed.address === 'string' ? parsed.address : '',
     };
   } catch {
     return { ...EMPTY_USER_PROFILE };
@@ -158,6 +149,8 @@ export function saveActionPipelines(pipelines: ActionPipeline[]): void {
   }
 }
 
+const VALID_LANGS = new Set(['tr', 'en', 'es', 'zh', 'fr', 'de', 'pt', 'ja', 'ru']);
+
 export function loadAppPrefs(): AppPreferences {
   try {
     const raw = localStorage.getItem(KEYS.prefs);
@@ -167,10 +160,15 @@ export function loadAppPrefs(): AppPreferences {
       parsed.defaultPdfHandlerStatus === 'granted' || parsed.defaultPdfHandlerStatus === 'dismissed'
         ? parsed.defaultPdfHandlerStatus
         : 'unset';
+    const language =
+      typeof parsed.language === 'string' && VALID_LANGS.has(parsed.language)
+        ? (parsed.language as AppPreferences['language'])
+        : 'tr';
     return {
       aiEnabled: typeof parsed.aiEnabled === 'boolean' ? parsed.aiEnabled : true,
       spellCheckEnabled: typeof parsed.spellCheckEnabled === 'boolean' ? parsed.spellCheckEnabled : true,
       defaultPdfHandlerStatus: status,
+      language,
     };
   } catch {
     return { ...DEFAULT_APP_PREFS };

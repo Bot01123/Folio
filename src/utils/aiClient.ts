@@ -1,4 +1,4 @@
-import type { AiWriteMode } from '../types/pdf';
+import type { AiWriteMode, AppLanguage } from '../types/pdf';
 
 export interface AiSpellIssuePayload {
   wrong: string;
@@ -18,7 +18,7 @@ async function parseJsonOrThrow<T>(res: Response): Promise<T> {
     const msg =
       typeof payload.error === 'string' && payload.error.trim()
         ? payload.error
-        : `Sunucu hatası (${res.status})`;
+        : `Server error (${res.status})`;
     throw new Error(msg);
   }
   return payload as T;
@@ -30,7 +30,7 @@ export async function fetchAiStatus(): Promise<{ available: boolean; model?: str
 }
 
 export async function requestAiSuggestion(
-  params: { text: string; title?: string },
+  params: { text: string; title?: string; language?: AppLanguage },
   signal?: AbortSignal,
 ): Promise<string> {
   const res = await fetch('/api/ai/suggest', {
@@ -44,7 +44,13 @@ export async function requestAiSuggestion(
 }
 
 export async function requestAiWrite(
-  params: { mode: AiWriteMode; prompt?: string; text?: string; title?: string },
+  params: {
+    mode: AiWriteMode;
+    prompt?: string;
+    text?: string;
+    title?: string;
+    language?: AppLanguage;
+  },
   signal?: AbortSignal,
 ): Promise<string> {
   const res = await fetch('/api/ai/write', {
@@ -58,7 +64,7 @@ export async function requestAiWrite(
 }
 
 export async function requestAiSpellcheck(
-  params: { text: string },
+  params: { text: string; language?: AppLanguage },
   signal?: AbortSignal,
 ): Promise<AiSpellIssuePayload[]> {
   const res = await fetch('/api/ai/spellcheck', {

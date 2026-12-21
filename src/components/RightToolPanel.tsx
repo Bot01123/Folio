@@ -24,6 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import { AiAssistantPanel } from './AiAssistantPanel';
+import { useI18n } from '../i18n';
 import type {
   ActionPipeline,
   ActiveTool,
@@ -181,6 +182,7 @@ const RAIL_ITEMS: Array<{
 ];
 
 export function RightToolPanel(props: RightToolPanelProps) {
+  const { t } = useI18n();
   const { doc, section, onChangeSection } = props;
   const [compressScale, setCompressScale] = useState(1.25);
   const [compressQuality, setCompressQuality] = useState(0.72);
@@ -282,12 +284,12 @@ export function RightToolPanel(props: RightToolPanelProps) {
           {/* Panel header */}
           <div className="px-4 h-11 flex items-center justify-between border-b border-[#E4E6EB] dark:border-[#282D38] shrink-0">
             <h2 className="text-[13px] font-semibold text-[#14161A] dark:text-[#F1F3F6] truncate">
-              {SECTION_TITLES[section]}
+              {section === 'ai' ? t('aiPanelTitle') : SECTION_TITLES[section]}
             </h2>
             <button
               type="button"
               onClick={() => onChangeSection('none')}
-              aria-label="Sağ paneli kapat"
+              aria-label={t('close')}
               className="p-1 rounded text-[#6E7485] hover:text-[#14161A] dark:hover:text-white"
             >
               <X className="w-4 h-4" aria-hidden="true" />
@@ -297,7 +299,7 @@ export function RightToolPanel(props: RightToolPanelProps) {
           {/* Grouped section switcher */}
           <div className="px-3 py-2 border-b border-[#E4E6EB] dark:border-[#282D38] shrink-0">
             <select
-              aria-label="Araç paneli seç"
+              aria-label={t('navTools')}
               value={section}
               onChange={(e) => onChangeSection(e.target.value as RightPanelSection)}
               className={inputCls}
@@ -306,7 +308,7 @@ export function RightToolPanel(props: RightToolPanelProps) {
                 <optgroup key={group.label} label={group.label}>
                   {group.items.map((qs) => (
                     <option key={qs.id} value={qs.id}>
-                      {qs.label}
+                      {qs.id === 'ai' ? t('aiPanelTitle') : qs.label}
                     </option>
                   ))}
                 </optgroup>

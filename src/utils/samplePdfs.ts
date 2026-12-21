@@ -46,8 +46,8 @@ function fieldOrLine(value: string | undefined, fallback = '____________________
   return value && value.trim() ? value.trim() : fallback;
 }
 
-function todayTr(): string {
-  return new Date().toLocaleDateString('tr-TR', {
+function todayFormatted(locale = 'tr-TR'): string {
+  return new Date().toLocaleDateString(locale, {
     day: '2-digit',
     month: 'long',
     year: 'numeric',
@@ -158,8 +158,8 @@ export async function generateTemplatePdfBytes(
 ): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
   const font = await pdf.embedFont(StandardFonts.Helvetica);
-  const dateText = todayTr();
-  const authorLabel = profile.fullName || profile.company || '';
+  const dateText = todayFormatted('tr-TR');
+  const authorLabel = profile.fullName || '';
 
   if (templateId === 'service-contract') {
     pdf.setTitle('Hizmet Sözleşmesi Şablonu');
@@ -167,12 +167,7 @@ export async function generateTemplatePdfBytes(
     pdf.setCreator('Folio');
 
     await addCanvasPage(pdf, font, (ctx, w, h) => {
-      drawHeaderBand(
-        ctx,
-        w,
-        profile.company ? profile.company.toUpperCase() : 'HİZMET SÖZLEŞMESİ ŞABLONU',
-        dateText.toUpperCase()
-      );
+      drawHeaderBand(ctx, w, 'HİZMET SÖZLEŞMESİ ŞABLONU', dateText.toUpperCase());
       ctx.fillStyle = '#14161A';
       ctx.font = '700 44px "Plus Jakarta Sans", -apple-system, sans-serif';
       ctx.fillText('Hizmet ve Danışmanlık', 88, 224);
@@ -184,11 +179,11 @@ export async function generateTemplatePdfBytes(
 
       // Party boxes
       ctx.fillStyle = '#F7F8FA';
-      ctx.fillRect(88, 384, 490, 190);
-      ctx.fillRect(612, 384, 490, 190);
+      ctx.fillRect(88, 384, 490, 160);
+      ctx.fillRect(612, 384, 490, 160);
       ctx.strokeStyle = '#E4E6EB';
-      ctx.strokeRect(88, 384, 490, 190);
-      ctx.strokeRect(612, 384, 490, 190);
+      ctx.strokeRect(88, 384, 490, 160);
+      ctx.strokeRect(612, 384, 490, 160);
 
       ctx.fillStyle = '#6E7485';
       ctx.font = '600 18px "DM Sans", sans-serif';
@@ -197,22 +192,8 @@ export async function generateTemplatePdfBytes(
 
       ctx.fillStyle = '#14161A';
       ctx.font = '700 21px "Plus Jakarta Sans", sans-serif';
-      ctx.fillText('Ünvan: ____________________', 114, 464);
-      ctx.fillText(fieldOrLine(profile.company || profile.fullName, 'Ünvan: ____________________'), 638, 464);
-
-      ctx.fillStyle = '#525866';
-      ctx.font = '400 18px "DM Sans", sans-serif';
-      ctx.fillText('Yetkili: ___________________', 114, 502);
-      ctx.fillText('Adres: ____________________', 114, 534);
-      ctx.fillText(`Yetkili: ${fieldOrLine(profile.fullName, '___________________')}`, 638, 502);
-      ctx.fillText(`Adres: ${fieldOrLine(profile.address, '____________________')}`, 638, 534);
-      if (profile.email || profile.phone) {
-        ctx.fillText(
-          [profile.email, profile.phone].filter(Boolean).join(' · '),
-          638,
-          562
-        );
-      }
+      ctx.fillText('Ad Soyad: ___________________', 114, 472);
+      ctx.fillText(`Ad Soyad: ${fieldOrLine(profile.fullName, '___________________')}`, 638, 472);
 
       const clauses = [
         ['Madde 1 — Sözleşmenin Konusu', 'İşbu sözleşme, taraflar arasında kararlaştırılan hizmetin kapsamını, teslim takvimini ve karşılıklı yükümlülükleri düzenler.'],
@@ -221,7 +202,7 @@ export async function generateTemplatePdfBytes(
         ['Madde 4 — Gizlilik ve Veri Koruma', 'Taraflar, işbu sözleşme kapsamında paylaşılan tüm kişisel ve ticari verileri yürürlükteki mevzuat uyarınca gizli tutmakla yükümlüdür.'],
       ];
 
-      let y = 650;
+      let y = 620;
       for (const [title, body] of clauses) {
         ctx.fillStyle = '#14161A';
         ctx.font = '700 24px "Plus Jakarta Sans", sans-serif';
@@ -232,17 +213,16 @@ export async function generateTemplatePdfBytes(
         y = drawParagraph(ctx, body, 88, y, w - 176, 33) + 46;
       }
 
-      drawFooter(ctx, w, h, profile.company || 'Hizmet Sözleşmesi Şablonu', 'Sayfa 1 / 2');
+      drawFooter(ctx, w, h, 'Hizmet Sözleşmesi Şablonu', 'Sayfa 1 / 2');
       return [
         'Hizmet ve Danismanlik Sozlesmesi',
-        profile.company,
         profile.fullName,
         ...clauses.flatMap(([t, b]) => [t, b]),
       ];
     });
 
     await addCanvasPage(pdf, font, (ctx, w, h) => {
-      drawHeaderBand(ctx, w, profile.company ? profile.company.toUpperCase() : 'HİZMET SÖZLEŞMESİ ŞABLONU', 'İMZA BLOĞU');
+      drawHeaderBand(ctx, w, 'HİZMET SÖZLEŞMESİ ŞABLONU', 'İMZA BLOĞU');
       const clauses = [
         ['Madde 5 — Fikri Mülkiyet Hakları', 'Sözleşme kapsamında üretilen çıktıların kullanım ve devir koşulları tarafların yazılı onayı ile belirlenir.'],
         ['Madde 6 — Fesih Koşulları', 'Taraflardan herhangi biri, yazılı bildirim süresine uyarak sözleşmeyi feshedebilir. İhbar süresi: ________ gün.'],
@@ -281,7 +261,7 @@ export async function generateTemplatePdfBytes(
       ctx.fillText(`Ad Soyad: ${fieldOrLine(profile.fullName)}`, 642, 956);
       ctx.fillText(`Tarih: ${dateText}`, 642, 990);
 
-      drawFooter(ctx, w, h, profile.company || 'Hizmet Sözleşmesi Şablonu', 'Sayfa 2 / 2');
+      drawFooter(ctx, w, h, 'Hizmet Sözleşmesi Şablonu', 'Sayfa 2 / 2');
       return ['Madde 5 Fikri Mulkiyet', 'Madde 6 Fesih', 'Madde 7 Uyusmazlik', 'Onay ve Imzalar'];
     });
 
@@ -294,26 +274,18 @@ export async function generateTemplatePdfBytes(
     pdf.setCreator('Folio');
 
     await addCanvasPage(pdf, font, (ctx, w, h) => {
-      drawHeaderBand(
-        ctx,
-        w,
-        profile.company ? profile.company.toUpperCase() : 'BAŞVURU FORMU ŞABLONU',
-        dateText.toUpperCase()
-      );
+      drawHeaderBand(ctx, w, 'BAŞVURU FORMU ŞABLONU', dateText.toUpperCase());
       ctx.fillStyle = '#14161A';
       ctx.font = '700 42px "Plus Jakarta Sans", sans-serif';
       ctx.fillText('Başvuru ve Onay Formu', 88, 224);
       ctx.fillStyle = '#525866';
       ctx.font = '400 20px "DM Sans", sans-serif';
-      ctx.fillText('Profilinizde kayıtlı bilgiler forma otomatik aktarılır; kalan alanları Doldur ve İmzala ile tamamlayın.', 88, 268);
+      ctx.fillText('Ad soyad bilginiz forma otomatik aktarılır; kalan alanları Doldur ve İmzala ile tamamlayın.', 88, 268);
 
       const fields: Array<[string, number, number, number, string]> = [
-        ['Kurum / Firma Ünvanı', 88, 340, 1014, profile.company],
-        ['Ad Soyad', 88, 456, 488, profile.fullName],
-        ['Ünvan / Görev', 614, 456, 488, profile.title],
-        ['E-Posta Adresi', 88, 572, 488, profile.email],
-        ['Telefon Numarası', 614, 572, 488, profile.phone],
-        ['Adres', 88, 688, 1014, profile.address],
+        ['Ad Soyad', 88, 350, 1014, profile.fullName],
+        ['Konu / Talep Başlığı', 88, 466, 1014, ''],
+        ['Açıklama / Notlar', 88, 582, 1014, ''],
       ];
 
       for (const [label, x, y, width, val] of fields) {
@@ -334,11 +306,11 @@ export async function generateTemplatePdfBytes(
 
       ctx.fillStyle = '#14161A';
       ctx.font = '700 22px "Plus Jakarta Sans", sans-serif';
-      ctx.fillText('Talep Türü', 88, 844);
+      ctx.fillText('Talep Türü', 88, 760);
       const cats = ['Yeni Başvuru', 'Bilgi Güncelleme', 'Onay / Yetki', 'Diğer'];
       cats.forEach((cat, i) => {
         const cx = 88 + (i % 2) * 510;
-        const cy = 886 + Math.floor(i / 2) * 58;
+        const cy = 804 + Math.floor(i / 2) * 58;
         ctx.strokeStyle = '#64748B';
         ctx.lineWidth = 2.5;
         ctx.strokeRect(cx, cy - 22, 26, 26);
@@ -349,58 +321,53 @@ export async function generateTemplatePdfBytes(
 
       ctx.fillStyle = '#14161A';
       ctx.font = '700 22px "Plus Jakarta Sans", sans-serif';
-      ctx.fillText('Beyan ve Onay', 88, 1070);
+      ctx.fillText('Beyan ve Onay', 88, 990);
       ctx.fillStyle = '#4B5563';
       ctx.font = '400 20px "DM Sans", sans-serif';
       drawParagraph(
         ctx,
         'Yukarıda yer alan bilgilerin doğru ve güncel olduğunu beyan ederim.',
         88,
-        1112,
+        1032,
         w - 176,
         32
       );
 
       ctx.strokeStyle = '#CBD5E1';
       ctx.lineWidth = 2;
-      ctx.strokeRect(88, 1230, 490, 180);
-      ctx.strokeRect(612, 1230, 490, 180);
+      ctx.strokeRect(88, 1150, 490, 180);
+      ctx.strokeRect(612, 1150, 490, 180);
       ctx.fillStyle = '#6E7485';
       ctx.font = '600 17px "DM Sans", sans-serif';
-      ctx.fillText('BAŞVURU SAHİBİ İMZA', 114, 1268);
-      ctx.fillText('ONAY VE TARİH', 638, 1268);
+      ctx.fillText('BAŞVURU SAHİBİ İMZA', 114, 1188);
+      ctx.fillText('ONAY VE TARİH', 638, 1188);
       if (profile.fullName) {
         ctx.fillStyle = '#374151';
         ctx.font = '500 19px "DM Sans", sans-serif';
-        ctx.fillText(profile.fullName, 114, 1384);
+        ctx.fillText(profile.fullName, 114, 1304);
       }
       ctx.fillStyle = '#6E7485';
       ctx.font = '400 18px "DM Sans", sans-serif';
-      ctx.fillText(dateText, 638, 1384);
+      ctx.fillText(dateText, 638, 1304);
 
-      drawFooter(ctx, w, h, profile.company || 'Başvuru ve Onay Formu', 'Sayfa 1 / 1');
-      return ['Basvuru ve Onay Formu', profile.fullName, profile.company, profile.email];
+      drawFooter(ctx, w, h, 'Başvuru ve Onay Formu', 'Sayfa 1 / 1');
+      return ['Basvuru ve Onay Formu', profile.fullName];
     });
 
     return pdf.save();
   }
 
-  // Default: Genel Rapor Şablonu (zero fake numbers or invented data!)
+  // Default: Genel Rapor Şablonu
   pdf.setTitle('Genel Rapor Şablonu');
   if (authorLabel) pdf.setAuthor(authorLabel);
   pdf.setCreator('Folio');
 
   await addCanvasPage(pdf, font, (ctx, w, h) => {
-    drawHeaderBand(
-      ctx,
-      w,
-      profile.company ? profile.company.toUpperCase() : 'RAPOR ŞABLONU',
-      dateText.toUpperCase()
-    );
+    drawHeaderBand(ctx, w, 'RAPOR ŞABLONU', dateText.toUpperCase());
 
     ctx.fillStyle = '#C8282B';
     ctx.font = '600 20px "DM Sans", sans-serif';
-    ctx.fillText(profile.title ? profile.title.toUpperCase() : 'BELGE BAŞLIĞI', 88, 250);
+    ctx.fillText('BELGE BAŞLIĞI', 88, 250);
 
     ctx.fillStyle = '#14161A';
     ctx.font = '700 58px "Plus Jakarta Sans", sans-serif';
@@ -411,14 +378,13 @@ export async function generateTemplatePdfBytes(
     ctx.font = '400 23px "DM Sans", sans-serif';
     drawParagraph(
       ctx,
-      'Bu şablonu Düzenle → Metin aracıyla kendi başlık, özet ve verilerinize göre doldurabilirsiniz. Profil bilgileriniz otomatik olarak aşağıdaki alana yerleştirilir.',
+      'Bu şablonu Düzenle → Metin aracıyla kendi başlık, özet ve verilerinize göre doldurabilirsiniz.',
       88,
       478,
       960,
       36
     );
 
-    // Blank metric slots (no invented numbers)
     ctx.strokeStyle = '#E4E6EB';
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -455,31 +421,26 @@ export async function generateTemplatePdfBytes(
     }
 
     ctx.fillStyle = '#F7F8FA';
-    ctx.fillRect(88, 1280, w - 176, 174);
+    ctx.fillRect(88, 1280, w - 176, 134);
     ctx.strokeStyle = '#E4E6EB';
-    ctx.strokeRect(88, 1280, w - 176, 174);
+    ctx.strokeRect(88, 1280, w - 176, 134);
     ctx.fillStyle = '#14161A';
     ctx.font = '700 22px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText('Hazırlayan Bilgileri', 120, 1328);
+    ctx.fillText('Hazırlayan', 120, 1328);
     ctx.fillStyle = '#525866';
     ctx.font = '400 20px "DM Sans", sans-serif';
     ctx.fillText(
-      `Ad Soyad: ${fieldOrLine(profile.fullName, 'Belirtilmedi')}   ·   Kurum: ${fieldOrLine(profile.company, 'Belirtilmedi')}`,
+      `Ad Soyad: ${fieldOrLine(profile.fullName, 'Belirtilmedi')}   ·   Tarih: ${dateText}`,
       120,
-      1370
-    );
-    ctx.fillText(
-      `İletişim: ${fieldOrLine([profile.email, profile.phone].filter(Boolean).join(' · '), 'Belirtilmedi')}   ·   Tarih: ${dateText}`,
-      120,
-      1410
+      1372
     );
 
-    drawFooter(ctx, w, h, profile.company || 'Genel Rapor Şablonu', 'Sayfa 1 / 2');
-    return ['Genel Rapor Sablonu', profile.fullName, profile.company, dateText];
+    drawFooter(ctx, w, h, 'Genel Rapor Şablonu', 'Sayfa 1 / 2');
+    return ['Genel Rapor Sablonu', profile.fullName, dateText];
   });
 
   await addCanvasPage(pdf, font, (ctx, w, h) => {
-    drawHeaderBand(ctx, w, profile.company ? profile.company.toUpperCase() : 'RAPOR ŞABLONU', 'DETAY TABLOSU');
+    drawHeaderBand(ctx, w, 'RAPOR ŞABLONU', 'DETAY TABLOSU');
     ctx.fillStyle = '#14161A';
     ctx.font = '700 36px "Plus Jakarta Sans", sans-serif';
     ctx.fillText('2. Bulgular ve Notlar', 88, 224);
@@ -515,12 +476,14 @@ export async function generateTemplatePdfBytes(
     ctx.fillStyle = '#6E7485';
     ctx.font = '500 20px "DM Sans", sans-serif';
     ctx.fillText(
-      profile.fullName ? `${profile.fullName} — İmzalamak için Doldur ve İmzala panelini kullanın.` : 'İmzalamak için Doldur ve İmzala panelini kullanın.',
+      profile.fullName
+        ? `${profile.fullName} — İmzalamak için Doldur ve İmzala panelini kullanın.`
+        : 'İmzalamak için Doldur ve İmzala panelini kullanın.',
       124,
       1008
     );
 
-    drawFooter(ctx, w, h, profile.company || 'Genel Rapor Şablonu', 'Sayfa 2 / 2');
+    drawFooter(ctx, w, h, 'Genel Rapor Şablonu', 'Sayfa 2 / 2');
     return ['Bulgular ve Notlar', 'Onay ve Imza', profile.fullName];
   });
 

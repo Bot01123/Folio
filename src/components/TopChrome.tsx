@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import type { PdfTabDocument, WorkspaceView } from '../types/pdf';
+import { useI18n } from '../i18n';
 
 interface TopChromeProps {
   workspaceView: WorkspaceView;
@@ -29,15 +30,6 @@ interface TopChromeProps {
   onToggleTheme: () => void;
 }
 
-const NAV_ITEMS: Array<{ id: WorkspaceView; label: string }> = [
-  { id: 'home', label: 'Belgeler' },
-  { id: 'editor', label: 'Düzenle' },
-  { id: 'tools', label: 'Araçlar' },
-  { id: 'organize', label: 'Sayfalar' },
-  { id: 'combine', label: 'Birleştir' },
-  { id: 'compare', label: 'Karşılaştır' },
-];
-
 export function TopChrome({
   workspaceView,
   onChangeView,
@@ -55,12 +47,22 @@ export function TopChrome({
   theme,
   onToggleTheme,
 }: TopChromeProps) {
-  const hasActiveDoc = Boolean(activeTabId && tabs.some((t) => t.id === activeTabId));
+  const { t } = useI18n();
+  const hasActiveDoc = Boolean(activeTabId && tabs.some((tab) => tab.id === activeTabId));
+
+  const navItems: Array<{ id: WorkspaceView; label: string }> = [
+    { id: 'home', label: t('navHome') },
+    { id: 'editor', label: t('navEditor') },
+    { id: 'tools', label: t('navTools') },
+    { id: 'organize', label: t('navOrganize') },
+    { id: 'combine', label: t('navCombine') },
+    { id: 'compare', label: t('navCompare') },
+  ];
 
   return (
     <div className="shrink-0 bg-white dark:bg-[#171A21] border-b border-[#E4E6EB] dark:border-[#282D38] select-none z-30">
       {/* Main 3-zone top bar */}
-      <header className="h-13 px-4 md:px-5 flex items-center justify-between gap-3 md:gap-6">
+      <header className="h-13 px-4 md:px-5 flex items-center justify-between gap-2 lg:gap-5">
         {/* Zone 1: Folio mark + wordmark */}
         <button
           type="button"
@@ -92,17 +94,17 @@ export function TopChrome({
 
         {/* Zone 2: Single-line navigation links (full height so active indicator never clips) */}
         <nav
-          aria-label="Ana gezinme"
-          className="hidden md:flex h-full items-stretch gap-1 lg:gap-3 xl:gap-5 text-[13.5px] font-medium"
+          aria-label={t('appSubtitle')}
+          className="hidden md:flex h-full items-stretch gap-1 lg:gap-2.5 xl:gap-4 text-[13px] font-medium min-w-0"
         >
-          {NAV_ITEMS.map((item) => {
+          {navItems.map((item) => {
             const active = workspaceView === item.id;
             return (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => onChangeView(item.id)}
-                className={`relative px-2 flex items-center whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#C8282B] ${
+                className={`relative px-1.5 lg:px-2 flex items-center whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#C8282B] ${
                   active
                     ? 'text-[#14161A] dark:text-white font-semibold'
                     : 'text-[#525866] dark:text-[#A6ADBB] hover:text-[#14161A] dark:hover:text-white'
@@ -125,12 +127,12 @@ export function TopChrome({
           <button
             type="button"
             onClick={onOpenCommandPalette}
-            aria-label="Araç ara ve komut paleti"
-            title="Araç ara (⌘K)"
+            aria-label={t('searchTools')}
+            title={`${t('searchTools')} (⌘K)`}
             className="hidden sm:inline-flex items-center justify-center gap-2.5 h-8 w-8 xl:w-auto xl:px-3 text-[12.5px] font-medium text-[#525866] dark:text-[#A6ADBB] bg-[#F3F4F6] dark:bg-[#1E222B] hover:text-[#14161A] dark:hover:text-white border border-[#E4E6EB] dark:border-[#282D38] rounded-md transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8282B]"
           >
             <Search className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span className="hidden xl:inline">Araç ara</span>
+            <span className="hidden xl:inline">{t('searchTools')}</span>
             <kbd className="hidden xl:inline font-mono text-[10px] text-[#6E7485] dark:text-[#94A3B8] pl-2 border-l border-[#D6DAE1] dark:border-[#343B48] tracking-wider">
               ⌘K
             </kbd>
@@ -139,8 +141,8 @@ export function TopChrome({
           <button
             type="button"
             onClick={onOpenFileClick}
-            aria-label="Bilgisayardan PDF aç"
-            title="PDF Aç (⌘O)"
+            aria-label={t('openPdf')}
+            title={`${t('openPdf')} (⌘O)`}
             className="inline-flex items-center justify-center w-8 h-8 rounded-md text-[#525866] dark:text-[#A6ADBB] hover:bg-[#F3F4F6] dark:hover:bg-[#1E222B] hover:text-[#14161A] dark:hover:text-white transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8282B]"
           >
             <FolderOpen className="w-4 h-4" aria-hidden="true" />
@@ -149,8 +151,8 @@ export function TopChrome({
           <button
             type="button"
             onClick={onOpenProfile}
-            aria-label="Kullanıcı bilgileri"
-            title={userLabel ? `Kullanıcı: ${userLabel}` : 'Kullanıcı bilgileri'}
+            aria-label={t('userInfo')}
+            title={userLabel ? `${t('userInfo')}: ${userLabel}` : t('userInfo')}
             className="hidden sm:inline-flex items-center justify-center w-8 h-8 rounded-md text-[#525866] dark:text-[#A6ADBB] hover:bg-[#F3F4F6] dark:hover:bg-[#1E222B] hover:text-[#14161A] dark:hover:text-white transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8282B]"
           >
             <User className="w-4 h-4" aria-hidden="true" />
@@ -159,8 +161,8 @@ export function TopChrome({
           <button
             type="button"
             onClick={onToggleTheme}
-            aria-label={theme === 'dark' ? 'Açık temaya geç' : 'Koyu temaya geç'}
-            title={theme === 'dark' ? 'Açık tema' : 'Koyu tema'}
+            aria-label={theme === 'dark' ? t('themeLight') : t('themeDark')}
+            title={theme === 'dark' ? t('themeLight') : t('themeDark')}
             className="hidden sm:inline-flex items-center justify-center w-8 h-8 rounded-md text-[#525866] dark:text-[#A6ADBB] hover:bg-[#F3F4F6] dark:hover:bg-[#1E222B] hover:text-[#14161A] dark:hover:text-white transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8282B]"
           >
             {theme === 'dark' ? (
@@ -173,8 +175,8 @@ export function TopChrome({
           <button
             type="button"
             onClick={onOpenSettings}
-            aria-label="Ayarlar"
-            title="Ayarlar (⌘,)"
+            aria-label={t('settings')}
+            title={`${t('settings')} (⌘,)`}
             className="inline-flex items-center justify-center w-8 h-8 rounded-md text-[#525866] dark:text-[#A6ADBB] hover:bg-[#F3F4F6] dark:hover:bg-[#1E222B] hover:text-[#14161A] dark:hover:text-white transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8282B]"
           >
             <Settings className="w-4 h-4" aria-hidden="true" />
@@ -187,24 +189,24 @@ export function TopChrome({
             className="ml-1 inline-flex items-center gap-1.5 h-8 px-3 sm:px-3.5 text-[12.5px] font-semibold text-white bg-[#C8282B] hover:bg-[#A91F22] dark:bg-[#E04346] dark:hover:bg-[#C8282B] disabled:opacity-45 rounded-md transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#C8282B]"
           >
             <Download className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>PDF Kaydet</span>
+            <span>{t('savePdf')}</span>
           </button>
         </div>
       </header>
 
-      {/* Mobile navigation strip — all 6 tabs fit cleanly inside 390px */}
+      {/* Mobile navigation strip — scrollable so longer translated labels never clip */}
       <nav
-        aria-label="Mobil gezinme"
-        className="md:hidden flex items-center justify-between gap-0.5 px-2 pb-2 text-[11.5px] font-medium"
+        aria-label={t('appSubtitle')}
+        className="md:hidden flex items-center gap-1 px-2 pb-2 text-[11.5px] font-medium overflow-x-auto no-scrollbar"
       >
-        {NAV_ITEMS.map((item) => {
+        {navItems.map((item) => {
           const active = workspaceView === item.id;
           return (
             <button
               key={item.id}
               type="button"
               onClick={() => onChangeView(item.id)}
-              className={`px-2 py-1.5 rounded-md whitespace-nowrap shrink-0 transition-colors ${
+              className={`px-2.5 py-1.5 rounded-md whitespace-nowrap shrink-0 transition-colors ${
                 active
                   ? 'bg-[#FDF2F2] text-[#C8282B] dark:bg-[#E04346]/15 dark:text-[#FF8A8C] font-semibold'
                   : 'text-[#525866] dark:text-[#A6ADBB]'
@@ -216,11 +218,11 @@ export function TopChrome({
         })}
       </nav>
 
-      {/* Open Document Tabs (only in document-focused views: editor & organize) */}
+      {/* Open Document Tabs */}
       {tabs.length > 0 && (workspaceView === 'editor' || workspaceView === 'organize') && (
         <div
           role="tablist"
-          aria-label="Açık belgeler"
+          aria-label={t('navHome')}
           className="h-9 px-3 flex items-center gap-1 bg-[#F7F8FA] dark:bg-[#13161C] border-t border-[#E4E6EB] dark:border-[#282D38] overflow-x-auto no-scrollbar"
         >
           {tabs.map((tab) => {
@@ -248,7 +250,7 @@ export function TopChrome({
                 <button
                   type="button"
                   onClick={() => onCloseTab(tab.id)}
-                  aria-label={`${tab.name} sekmesini kapat`}
+                  aria-label={t('close')}
                   className="w-5 h-5 inline-flex items-center justify-center rounded hover:bg-[#E4E6EB] dark:hover:bg-[#2F3542] text-[#6E7485] hover:text-[#14161A] dark:hover:text-white shrink-0"
                 >
                   <X className="w-3 h-3" aria-hidden="true" />
@@ -259,8 +261,8 @@ export function TopChrome({
           <button
             type="button"
             onClick={onOpenCreateModal}
-            aria-label="Yeni PDF oluştur"
-            title="Yeni PDF oluştur"
+            aria-label={t('newPdf')}
+            title={t('newPdf')}
             className="inline-flex items-center justify-center w-7 h-7 rounded-md text-[#525866] dark:text-[#A6ADBB] hover:bg-[#EBEDF0] dark:hover:bg-[#1E222B] hover:text-[#14161A] dark:hover:text-white shrink-0"
           >
             <Plus className="w-3.5 h-3.5" aria-hidden="true" />

@@ -19,6 +19,7 @@ import {
   resolveAiIssuesToSpans,
   splitTextWithHighlights,
 } from '../../utils/spellCheck';
+import { useI18n } from '../../i18n';
 
 interface CreatePdfModalProps {
   open: boolean;
@@ -31,13 +32,6 @@ interface CreatePdfModalProps {
   onCreated: (name: string, bytes: Uint8Array) => Promise<void>;
 }
 
-const AI_QUICK_MODES: Array<{ id: AiWriteMode; label: string }> = [
-  { id: 'formal', label: 'Resmileştir' },
-  { id: 'summarize', label: 'Özetle' },
-  { id: 'expand', label: 'Genişlet' },
-  { id: 'simplify', label: 'Sadeleştir' },
-];
-
 export function CreatePdfModal({
   open,
   defaultAuthor,
@@ -48,6 +42,7 @@ export function CreatePdfModal({
   onClose,
   onCreated,
 }: CreatePdfModalProps) {
+  const { lang, bcp47, t } = useI18n();
   const [mode, setMode] = useState<'blank' | 'text' | 'images'>('blank');
   const [title, setTitle] = useState('');
   const [author, setAuthor] = useState(defaultAuthor);
@@ -70,6 +65,13 @@ export function CreatePdfModal({
 
   const backdropRef = useRef<HTMLDivElement | null>(null);
   const suggestAbortRef = useRef<AbortController | null>(null);
+
+  const aiQuickModes: Array<{ id: AiWriteMode; label: string }> = [
+    { id: 'formal', label: t('modeFormal') },
+    { id: 'summarize', label: t('modeSummarize') },
+    { id: 'expand', label: t('modeExpand') },
+    { id: 'simplify', label: t('modeSimplify') },
+  ];
 
   useEffect(() => {
     if (open) {
@@ -108,7 +110,7 @@ export function CreatePdfModal({
       setSuggestLoading(true);
       try {
         const next = await requestAiSuggestion(
-          { text: textBody, title: title.trim() || undefined },
+          { text: textBody, title: title.trim() || undefined, language: lang },
           ctrl.signal,
         );
         if (!ctrl.signal.aborted) {
@@ -127,7 +129,7 @@ export function CreatePdfModal({
     return () => {
       window.clearTimeout(timer);
     };
-  }, [open, mode, aiEnabled, textBody, title]);
+  }, [open, mode, aiEnabled, textBody, title, lang]);
 
   // Clear stale AI spell results when text changes substantially
   useEffect(() => {
@@ -139,9 +141,10 @@ export function CreatePdfModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [textBody]);
 
+  // Run local Turkish typo dictionary only when Turkish is selected; other languages use native browser spellcheck + Gemini AI spellcheck.
   const localSpellIssues = useMemo(
-    () => (spellCheckEnabled ? findSpellIssues(textBody) : []),
-    [spellCheckEnabled, textBody],
+    () => (spellCheckEnabled && lang === 'tr' ? findSpellIssues(textBody) : []),
+    [spellCheckEnabled, lang, textBody],
   );
 
   const combinedSpellIssues = useMemo(() => {
@@ -169,7 +172,7 @@ export function CreatePdfModal({
     if (!aiEnabled) return;
     if (writeMode === 'draft' && !aiPrompt.trim()) return;
     if (writeMode !== 'draft' && !textBody.trim()) {
-      setAiError('Önce düzenlenecek bir metin yazın.');
+      setAiError(t('aiNoText'));
       return;
     }
 
@@ -182,12 +185,13 @@ export function CreatePdfModal({
         prompt: aiPrompt.trim() || undefined,
         text: textBody.trim() || undefined,
         title: title.trim() || undefined,
+        language: lang,
       });
       setPrevTextBody(textBody);
       setTextBody(result);
       if (writeMode === 'draft') setAiPrompt('');
     } catch (err) {
-      setAiError(err instanceof Error ? err.message : 'Metin oluşturulamadı.');
+      setAiError(err instanceof Error ? err.message : 'Error');
     } finally {
       setAiBusy(false);
     }
@@ -198,11 +202,11 @@ export function CreatePdfModal({
     setAiSpellBusy(true);
     setAiError('');
     try {
-      const raw = await requestAiSpellcheck({ text: textBody });
+      const raw = await requestAiSpellcheck({ text: textBody, language: lang });
       const merged = resolveAiIssuesToSpans(textBody, raw, localSpellIssues);
       setAiSpellIssues(merged.filter((i) => i.source === 'ai'));
     } catch (err) {
-      setAiError(err instanceof Error ? err.message : 'AI yazım denetimi yapılamadı.');
+      setAiError(err instanceof Error ? err.message : 'Error');
     } finally {
       setAiSpellBusy(false);
     }
@@ -211,7 +215,7 @@ export function CreatePdfModal({
   const handleCreate = async () => {
     setBusy(true);
     try {
-      const cleanTitle = title.trim().replace(/\.pdf$/i, '') || 'Yeni_Belge';
+      const cleanTitle = title.trim().replace(/\.pdf$/i, '') || 'Document';
       const fileName = `${cleanTitle}.pdf`;
       let bytes: Uint8Array;
       if (mode === 'blank') {
@@ -253,7 +257,7 @@ export function CreatePdfModal({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Yeni PDF Oluştur"
+      aria-label={t('createTitle')}
       onClick={onClose}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
     >
@@ -263,12 +267,12 @@ export function CreatePdfModal({
       >
         <div className="px-5 h-13 flex items-center justify-between border-b border-[#E4E6EB] dark:border-[#282D38] shrink-0">
           <h2 className="font-display text-[16px] font-semibold text-[#14161A] dark:text-white">
-            Yeni PDF Oluştur
+            {t('createTitle')}
           </h2>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Kapat"
+            aria-label={t('close')}
             className="p-1 text-[#6E7485] hover:text-[#14161A] dark:hover:text-white"
           >
             <X className="w-4 h-4" aria-hidden="true" />
@@ -278,9 +282,9 @@ export function CreatePdfModal({
         <div className="p-5 space-y-4 text-[13px] overflow-y-auto">
           <div className="grid grid-cols-3 gap-1 p-1 bg-[#F3F4F6] dark:bg-[#0F1115] rounded-md font-medium text-[12.5px]">
             {[
-              { id: 'blank' as const, label: 'Boş PDF' },
-              { id: 'text' as const, label: 'Metinden' },
-              { id: 'images' as const, label: 'Görsellerden' },
+              { id: 'blank' as const, label: t('createBlank') },
+              { id: 'text' as const, label: t('createFromText') },
+              { id: 'images' as const, label: t('createFromImages') },
             ].map((m) => (
               <button
                 key={m.id}
@@ -303,14 +307,14 @@ export function CreatePdfModal({
                 htmlFor="create-title"
                 className="block text-[12px] font-medium text-[#525866] dark:text-[#A6ADBB] mb-1"
               >
-                Belge Adı
+                {t('docName')}
               </label>
               <input
                 id="create-title"
                 type="text"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="Örn. Teklif_Belgesi"
+                placeholder={t('docNamePlaceholder')}
                 className="w-full h-9 px-3 bg-[#F7F8FA] dark:bg-[#0F1115] text-[#14161A] dark:text-[#F1F3F6] border border-[#E4E6EB] dark:border-[#282D38] rounded-md"
               />
             </div>
@@ -319,14 +323,14 @@ export function CreatePdfModal({
                 htmlFor="create-author"
                 className="block text-[12px] font-medium text-[#525866] dark:text-[#A6ADBB] mb-1"
               >
-                Yazar (İsteğe bağlı)
+                {t('authorOptional')}
               </label>
               <input
                 id="create-author"
                 type="text"
                 value={author}
                 onChange={(e) => setAuthor(e.target.value)}
-                placeholder="Profilinizden alınır"
+                placeholder={t('authorFromProfile')}
                 className="w-full h-9 px-3 bg-[#F7F8FA] dark:bg-[#0F1115] text-[#14161A] dark:text-[#F1F3F6] border border-[#E4E6EB] dark:border-[#282D38] rounded-md"
               />
             </div>
@@ -339,7 +343,7 @@ export function CreatePdfModal({
                   htmlFor="create-size"
                   className="block text-[12px] font-medium text-[#525866] dark:text-[#A6ADBB] mb-1"
                 >
-                  Boyut
+                  {t('pageSize')}
                 </label>
                 <select
                   id="create-size"
@@ -358,7 +362,7 @@ export function CreatePdfModal({
                   htmlFor="create-orient"
                   className="block text-[12px] font-medium text-[#525866] dark:text-[#A6ADBB] mb-1"
                 >
-                  Yön
+                  {t('orientation')}
                 </label>
                 <select
                   id="create-orient"
@@ -366,8 +370,8 @@ export function CreatePdfModal({
                   onChange={(e) => setOrientation(e.target.value as 'portrait' | 'landscape')}
                   className="w-full h-9 px-2 bg-[#F7F8FA] dark:bg-[#0F1115] text-[#14161A] dark:text-[#F1F3F6] border border-[#E4E6EB] dark:border-[#282D38] rounded-md"
                 >
-                  <option value="portrait">Dikey</option>
-                  <option value="landscape">Yatay</option>
+                  <option value="portrait">{t('portrait')}</option>
+                  <option value="landscape">{t('landscape')}</option>
                 </select>
               </div>
               <div>
@@ -375,7 +379,7 @@ export function CreatePdfModal({
                   htmlFor="create-count"
                   className="block text-[12px] font-medium text-[#525866] dark:text-[#A6ADBB] mb-1"
                 >
-                  Sayfa
+                  {t('pagesLabel')}
                 </label>
                 <input
                   id="create-count"
@@ -398,7 +402,7 @@ export function CreatePdfModal({
                   htmlFor="create-body"
                   className="text-[12px] font-medium text-[#525866] dark:text-[#A6ADBB]"
                 >
-                  Metin İçeriği
+                  {t('textContent')}
                 </label>
                 <div className="flex items-center gap-1.5">
                   {prevTextBody !== null && (
@@ -411,7 +415,7 @@ export function CreatePdfModal({
                       className="h-6.5 px-2 inline-flex items-center gap-1 text-[11px] font-medium rounded border border-[#E4E6EB] dark:border-[#282D38] text-[#525866] dark:text-[#A6ADBB] hover:text-[#14161A] dark:hover:text-white"
                     >
                       <RotateCcw className="w-3 h-3" aria-hidden="true" />
-                      Geri Al
+                      {t('undo')}
                     </button>
                   )}
                   <button
@@ -425,7 +429,7 @@ export function CreatePdfModal({
                     }`}
                   >
                     <SpellCheck className="w-3 h-3" aria-hidden="true" />
-                    Yazım {spellCheckEnabled ? 'Açık' : 'Kapalı'}
+                    {spellCheckEnabled ? t('spellOn') : t('spellOff')}
                   </button>
                   <button
                     type="button"
@@ -438,7 +442,7 @@ export function CreatePdfModal({
                     }`}
                   >
                     <Sparkles className="w-3 h-3" aria-hidden="true" />
-                    AI {aiEnabled ? 'Açık' : 'Kapalı'}
+                    {aiEnabled ? t('aiOn') : t('aiOff')}
                   </button>
                 </div>
               </div>
@@ -469,7 +473,7 @@ export function CreatePdfModal({
                 <textarea
                   id="create-body"
                   rows={7}
-                  lang="tr"
+                  lang={bcp47}
                   spellCheck={spellCheckEnabled}
                   value={textBody}
                   onChange={(e) => setTextBody(e.target.value)}
@@ -485,7 +489,7 @@ export function CreatePdfModal({
                       acceptSuggestion();
                     }
                   }}
-                  placeholder="PDF olarak kaydetmek istediğiniz metni yazın veya aşağıdan yapay zekaya yazdırın..."
+                  placeholder={t('textPlaceholder')}
                   className={`relative z-10 w-full block p-3 text-[13.5px] leading-[1.6] font-sans bg-transparent resize-y outline-none ${
                     spellCheckEnabled
                       ? 'text-transparent caret-[#14161A] dark:caret-white selection:bg-[#C8282B]/20 selection:text-[#14161A] dark:selection:text-white placeholder:text-[#8E95A5]'
@@ -500,13 +504,13 @@ export function CreatePdfModal({
                   {suggestLoading ? (
                     <span className="inline-flex items-center gap-1.5 text-[#6E7485] dark:text-[#A6ADBB]">
                       <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                      Yazı önerisi hazırlanıyor...
+                      {t('aiSuggestLoading')}
                     </span>
                   ) : (
                     <>
                       <div className="min-w-0 text-[#374151] dark:text-[#E5E7EB]">
                         <span className="font-semibold text-[#C8282B] dark:text-[#FF8A8C] mr-1.5">
-                          Öneri:
+                          {t('aiSuggestionLabel')}
                         </span>
                         <span className="italic">{suggestion}</span>
                       </div>
@@ -516,12 +520,12 @@ export function CreatePdfModal({
                           onClick={acceptSuggestion}
                           className="h-6 px-2 rounded bg-[#C8282B] dark:bg-[#E04346] text-white text-[11px] font-semibold"
                         >
-                          Ekle (Tab)
+                          {t('aiAddTab')}
                         </button>
                         <button
                           type="button"
                           onClick={() => setSuggestion('')}
-                          aria-label="Öneriyi gizle"
+                          aria-label={t('close')}
                           className="p-1 text-[#6E7485] hover:text-[#14161A] dark:hover:text-white"
                         >
                           <X className="w-3 h-3" aria-hidden="true" />
@@ -539,11 +543,11 @@ export function CreatePdfModal({
                     {combinedSpellIssues.length === 0 ? (
                       <span className="inline-flex items-center gap-1.5 text-[#16A34A] dark:text-[#4ADE80] font-medium">
                         <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-                        {textBody.trim() ? 'Yazım yanlışı bulunmadı' : 'Yazım denetimi hazır'}
+                        {textBody.trim() ? t('spellNoIssues') : t('spellReady')}
                       </span>
                     ) : (
                       <span className="font-semibold text-[#C8282B] dark:text-[#FF8A8C] tabular-nums">
-                        {combinedSpellIssues.length} yazım önerisi
+                        {t('spellCount', { count: combinedSpellIssues.length })}
                       </span>
                     )}
                     <div className="flex items-center gap-1.5">
@@ -559,7 +563,7 @@ export function CreatePdfModal({
                           ) : (
                             <SpellCheck className="w-3 h-3" aria-hidden="true" />
                           )}
-                          AI Denetle
+                          {t('aiCheckBtn')}
                         </button>
                       )}
                       {combinedSpellIssues.length > 0 && (
@@ -572,7 +576,7 @@ export function CreatePdfModal({
                           }}
                           className="h-6 px-2 rounded bg-[#14161A] dark:bg-white text-white dark:text-[#14161A] font-medium"
                         >
-                          Tümünü Düzelt
+                          {t('fixAll')}
                         </button>
                       )}
                     </div>
@@ -610,7 +614,7 @@ export function CreatePdfModal({
                 <div className="p-3 rounded-md bg-[#F7F8FA] dark:bg-[#0F1115] border border-[#E4E6EB] dark:border-[#282D38] space-y-2">
                   <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-[#14161A] dark:text-white">
                     <Wand2 className="w-3.5 h-3.5 text-[#C8282B] dark:text-[#FF8A8C]" aria-hidden="true" />
-                    <span>Yapay Zeka ile Yazdır / Düzenle</span>
+                    <span>{t('aiWriteHeading')}</span>
                   </div>
                   <div className="flex gap-1.5">
                     <input
@@ -623,7 +627,7 @@ export function CreatePdfModal({
                           void handleAiWrite('draft');
                         }
                       }}
-                      placeholder="Ne yazmamı istersiniz? (örn. Kısa bir teklif ön yazısı yaz)"
+                      placeholder={t('aiPromptPlaceholder')}
                       className="flex-1 min-w-0 h-8 px-2.5 text-[12.5px] bg-white dark:bg-[#171A21] text-[#14161A] dark:text-[#F1F3F6] border border-[#E4E6EB] dark:border-[#282D38] rounded-md"
                     />
                     <button
@@ -637,11 +641,11 @@ export function CreatePdfModal({
                       ) : (
                         <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
                       )}
-                      Yazdır
+                      {t('aiWriteBtn')}
                     </button>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
-                    {AI_QUICK_MODES.map((m) => (
+                    {aiQuickModes.map((m) => (
                       <button
                         key={m.id}
                         type="button"
@@ -669,8 +673,8 @@ export function CreatePdfModal({
               <Upload className="w-5 h-5 text-[#6E7485]" aria-hidden="true" />
               <span className="text-[12.5px] text-[#525866] dark:text-[#A6ADBB]">
                 {selectedImages.length > 0
-                  ? `${selectedImages.length} görsel seçildi`
-                  : 'Bir veya daha fazla PNG / JPG görseli seçin'}
+                  ? t('imagesSelected', { count: selectedImages.length })
+                  : t('imagesPrompt')}
               </span>
               <input
                 type="file"
@@ -689,7 +693,7 @@ export function CreatePdfModal({
             onClick={onClose}
             className="h-9 px-4 text-[13px] font-medium text-[#525866] dark:text-[#A6ADBB] rounded-md"
           >
-            Vazgeç
+            {t('cancel')}
           </button>
           <button
             type="button"
@@ -697,7 +701,7 @@ export function CreatePdfModal({
             onClick={handleCreate}
             className="h-9 px-5 text-[13px] font-semibold text-white bg-[#C8282B] hover:bg-[#A91F22] dark:bg-[#E04346] disabled:opacity-45 rounded-md"
           >
-            {busy ? 'Oluşturuluyor...' : 'Oluştur ve Aç'}
+            {busy ? t('creating') : t('createAndOpen')}
           </button>
         </div>
       </div>

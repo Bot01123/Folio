@@ -1,10 +1,5 @@
 export interface UserProfile {
   fullName: string;
-  title: string;
-  company: string;
-  email: string;
-  phone: string;
-  address: string;
 }
 
 export type WorkspaceView = 'editor' | 'home' | 'tools' | 'organize' | 'combine' | 'compare';
@@ -359,10 +354,13 @@ export interface HistorySnapshot {
 
 export type DefaultHandlerStatus = 'unset' | 'granted' | 'dismissed';
 
+export type AppLanguage = 'tr' | 'en' | 'es' | 'zh' | 'fr' | 'de' | 'pt' | 'ja' | 'ru';
+
 export interface AppPreferences {
   aiEnabled: boolean;
   spellCheckEnabled: boolean;
   defaultPdfHandlerStatus: DefaultHandlerStatus;
+  language: AppLanguage;
 }
 
 export type SpellIssueKind = 'spelling' | 'spacing' | 'grammar' | 'punctuation' | 'duplicate';
