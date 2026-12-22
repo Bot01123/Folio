@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import type * as pdfjsLib from 'pdfjs-dist';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -6,6 +7,8 @@ import {
   Droplets,
   EyeOff,
   FileInput,
+  Loader2,
+  Lock,
   Minimize2,
   PanelTop,
   PenTool,
@@ -25,6 +28,11 @@ import {
 } from 'lucide-react';
 import { AiAssistantPanel } from './AiAssistantPanel';
 import { useI18n } from '../i18n';
+import { useExtraI18n } from '../i18n/extra';
+import { usePanelI18n } from '../i18n/panel';
+import { getOcrLangCode, validateEncryptPassword } from '../utils/pdfFonts';
+import { createTextPdf } from '../utils/pdfEngine';
+import { downloadBytes } from '../utils/storage';
 import type {
   ActionPipeline,
   ActiveTool,
@@ -89,10 +97,26 @@ interface RightToolPanelProps {
   spellCheckEnabled: boolean;
   onToggleSpellCheck: (enabled: boolean) => void;
   onAddTextToPage: (text: string) => void;
+  pdfJsDoc?: pdfjsLib.PDFDocumentProxy | null;
+  onEncryptAndDownload?: (opts: {
+    userPassword: string;
+    ownerPassword?: string;
+    allowPrint: boolean;
+    allowCopy: boolean;
+  }) => Promise<void>;
 }
 
 const COLOR_SWATCHES = ['#14161A', '#C8282B', '#2563EB', '#16A34A', '#F59E0B', '#D946EF', '#0891B2'];
-const STAMP_PRESETS = ['ONAYLANDI', 'REDDEDİLDİ', 'TASLAK', 'GİZLİ', 'ACİL', 'İNCELENDİ', 'ÖDENDİ', 'KESİN'];
+const STAMP_PRESET_KEYS = [
+  'stampApproved',
+  'stampRejected',
+  'stampDraft',
+  'stampConfidential',
+  'stampUrgent',
+  'stampReviewed',
+  'stampPaid',
+  'stampFinal',
+] as const;
 
 const SECTION_TITLES: Record<RightPanelSection, string> = {
   none: '',
@@ -181,8 +205,22 @@ const RAIL_ITEMS: Array<{
   { id: 'actions', label: 'Eylem Sihirbazı', icon: Workflow },
 ];
 
+const OCR_LANGUAGE_OPTIONS = [
+  { code: 'tur', label: 'Türkçe' },
+  { code: 'eng', label: 'English' },
+  { code: 'spa', label: 'Español' },
+  { code: 'fra', label: 'Français' },
+  { code: 'deu', label: 'Deutsch' },
+  { code: 'por', label: 'Português' },
+  { code: 'rus', label: 'Русский' },
+  { code: 'chi_sim', label: '中文 (简体)' },
+  { code: 'jpn', label: '日本語' },
+];
+
 export function RightToolPanel(props: RightToolPanelProps) {
-  const { t } = useI18n();
+  const { t, lang, bcp47 } = useI18n();
+  const { te } = useExtraI18n();
+  const { tp } = usePanelI18n();
   const { doc, section, onChangeSection } = props;
   const [compressScale, setCompressScale] = useState(1.25);
   const [compressQuality, setCompressQuality] = useState(0.72);
@@ -193,24 +231,87 @@ export function RightToolPanel(props: RightToolPanelProps) {
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [selectedVoiceUri, setSelectedVoiceUri] = useState('');
-  const [protectPwd, setProtectPwd] = useState('');
-  const [protectNote, setProtectNote] = useState('');
+  // Real encryption state
+  const [encUserPwd, setEncUserPwd] = useState('');
+  const [encOwnerPwd, setEncOwnerPwd] = useState('');
+  const [encAllowPrint, setEncAllowPrint] = useState(true);
+  const [encAllowCopy, setEncAllowCopy] = useState(true);
+  const [encBusy, setEncBusy] = useState(false);
+  const [encStatus, setEncStatus] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  // Real OCR state
+  const [ocrLang, setOcrLang] = useState(() => getOcrLangCode(lang));
+  const [ocrBusy, setOcrBusy] = useState(false);
+  const [ocrStatus, setOcrStatus] = useState('');
+  const [ocrDoneChars, setOcrDoneChars] = useState<number | null>(null);
+  const [ocrError, setOcrError] = useState('');
   const [customStamp, setCustomStamp] = useState('');
 
+  // Keep default OCR language aligned with active app language
+  useEffect(() => {
+    setOcrLang(getOcrLangCode(lang));
+  }, [lang]);
+
+  // Match speech synthesis voice to active language
   useEffect(() => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    const pickMatchingVoice = (list: SpeechSynthesisVoice[]) => {
+      const targetBcp = bcp47.toLowerCase();
+      const targetShort = lang.toLowerCase();
+      return (
+        list.find((v) => v.lang.toLowerCase() === targetBcp) ||
+        list.find((v) => v.lang.toLowerCase().startsWith(targetShort)) ||
+        list[0]
+      );
+    };
     const loadVoices = () => {
       const list = window.speechSynthesis.getVoices();
       setVoices(list);
-      const tr = list.find((v) => v.lang.toLowerCase().startsWith('tr'));
-      if (tr && !selectedVoiceUri) setSelectedVoiceUri(tr.voiceURI);
+      const best = pickMatchingVoice(list);
+      if (best) setSelectedVoiceUri(best.voiceURI);
     };
     loadVoices();
     window.speechSynthesis.onvoiceschanged = loadVoices;
     return () => {
       window.speechSynthesis.cancel();
     };
-  }, [selectedVoiceUri]);
+  }, [lang, bcp47]);
+
+  const sectionTitles: Record<RightPanelSection, string> = {
+    ...SECTION_TITLES,
+    ai: t('aiPanelTitle'),
+    properties: te('rpSecProps'),
+    watermark: te('rpSecWm'),
+    'header-footer': te('rpSecHf'),
+    bates: te('rpSecBates'),
+    crop: te('rpSecCrop'),
+    background: te('rpSecBg'),
+    metadata: te('rpSecMeta'),
+    'fill-sign': te('rpSecFillSign'),
+    forms: te('rpSecForms'),
+    redact: te('rpSecRedact'),
+    protect: te('rpSecProtect'),
+    optimize: te('rpSecOptimize'),
+    preflight: te('rpSecPreflight'),
+    scan: te('rpSecScan'),
+    accessibility: te('rpSecAccess'),
+    'read-aloud': te('rpSecReadAloud'),
+    actions: te('rpSecActions'),
+  };
+
+  const localizedGroups = SECTION_GROUPS.map((g, idx) => ({
+    label:
+      idx === 0
+        ? te('rpGrpEdit')
+        : idx === 1
+          ? te('rpGrpSign')
+          : idx === 2
+            ? te('rpGrpSec')
+            : te('rpGrpTools'),
+    items: g.items.map((item) => ({
+      id: item.id,
+      label: sectionTitles[item.id] || item.label,
+    })),
+  }));
 
   const isOpen = section !== 'none';
 
@@ -229,6 +330,81 @@ export function RightToolPanel(props: RightToolPanelProps) {
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleRunOcr = async () => {
+    if (!props.pdfJsDoc || ocrBusy) return;
+    setOcrBusy(true);
+    setOcrError('');
+    setOcrDoneChars(null);
+    setOcrStatus(te('ocrBusy'));
+    let worker: {
+      recognize: (img: HTMLCanvasElement) => Promise<{ data: { text: string } }>;
+      terminate: () => Promise<unknown>;
+    } | null = null;
+    try {
+      const { createWorker } = await import('tesseract.js');
+      worker = await createWorker(ocrLang, 1, {
+        logger: (m: { status?: string; progress?: number }) => {
+          if (m.status === 'recognizing text' && typeof m.progress === 'number') {
+            const pct = Math.round(m.progress * 100);
+            setOcrStatus(`${pct}%`);
+          }
+        },
+      });
+      const updatedPages = [...doc.pages];
+      let totalChars = 0;
+      for (let i = 0; i < doc.pageCount; i++) {
+        setOcrStatus(te('ocrProgress', { page: i + 1, total: doc.pageCount, pct: 0 }));
+        const page = await props.pdfJsDoc.getPage(i + 1);
+        const vp = page.getViewport({ scale: 1.8 });
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.floor(vp.width));
+        canvas.height = Math.max(1, Math.floor(vp.height));
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          await page.render({ canvas, canvasContext: ctx, viewport: vp }).promise;
+          const res = await worker.recognize(canvas);
+          const recognized = (res.data.text || '').trim();
+          totalChars += recognized.length;
+          if (updatedPages[i]) {
+            updatedPages[i] = { ...updatedPages[i], text: recognized };
+          }
+        }
+        setOcrStatus(
+          te('ocrProgress', {
+            page: i + 1,
+            total: doc.pageCount,
+            pct: Math.round(((i + 1) / Math.max(1, doc.pageCount)) * 100),
+          }),
+        );
+      }
+      props.onUpdateDoc({ pages: updatedPages });
+      setOcrDoneChars(totalChars);
+      setOcrStatus(te('ocrDone', { chars: totalChars }));
+    } catch (err) {
+      setOcrError(err instanceof Error ? err.message : te('ocrErr'));
+      setOcrStatus('');
+    } finally {
+      if (worker) {
+        try {
+          await worker.terminate();
+        } catch {
+          // ignore
+        }
+      }
+      setOcrBusy(false);
+    }
+  };
+
+  const handleDownloadSearchablePdf = async () => {
+    const cleanTitle = doc.name.replace(/\.pdf$/i, '');
+    const fullText = doc.pages.map((p) => p.text).join('\n\n').trim();
+    if (!fullText) return;
+    const bytes = await createTextPdf(cleanTitle, fullText, doc.metadata.author || undefined);
+    downloadBytes(bytes, `${cleanTitle}_ocr.pdf`);
   };
 
   const pendingRedactions = doc.annotations.filter((a) => a.kind === 'redact' && !a.redactionApplied);
@@ -252,7 +428,7 @@ export function RightToolPanel(props: RightToolPanelProps) {
     utter.rate = speechRate;
     const v = voices.find((item) => item.voiceURI === selectedVoiceUri);
     if (v) utter.voice = v;
-    else utter.lang = 'tr-TR';
+    else utter.lang = bcp47;
     utter.onend = () => setIsSpeaking(false);
     utter.onerror = () => setIsSpeaking(false);
     setIsSpeaking(true);
@@ -278,13 +454,13 @@ export function RightToolPanel(props: RightToolPanelProps) {
       {/* Inspector Drawer */}
       {isOpen && (
         <aside
-          aria-label="Araç ayar paneli"
+          aria-label={tp('rpDrawerAria')}
           className="fixed inset-y-0 right-0 z-40 lg:static w-[292px] max-w-[90vw] shrink-0 bg-[#FAFAFB] dark:bg-[#14171D] border-l border-[#E4E6EB] dark:border-[#282D38] shadow-xl lg:shadow-none flex flex-col overflow-hidden"
         >
           {/* Panel header */}
           <div className="px-4 h-11 flex items-center justify-between border-b border-[#E4E6EB] dark:border-[#282D38] shrink-0">
             <h2 className="text-[13px] font-semibold text-[#14161A] dark:text-[#F1F3F6] truncate">
-              {section === 'ai' ? t('aiPanelTitle') : SECTION_TITLES[section]}
+              {sectionTitles[section]}
             </h2>
             <button
               type="button"
@@ -304,11 +480,11 @@ export function RightToolPanel(props: RightToolPanelProps) {
               onChange={(e) => onChangeSection(e.target.value as RightPanelSection)}
               className={inputCls}
             >
-              {SECTION_GROUPS.map((group) => (
+              {localizedGroups.map((group) => (
                 <optgroup key={group.label} label={group.label}>
                   {group.items.map((qs) => (
                     <option key={qs.id} value={qs.id}>
-                      {qs.id === 'ai' ? t('aiPanelTitle') : qs.label}
+                      {qs.label}
                     </option>
                   ))}
                 </optgroup>
@@ -335,13 +511,13 @@ export function RightToolPanel(props: RightToolPanelProps) {
         {section === 'properties' && (
           <>
             <div>
-              <span className={labelCls}>Renk</span>
+              <span className={labelCls}>{tp('rpColor')}</span>
               <div className="flex items-center gap-2 flex-wrap">
                 {COLOR_SWATCHES.map((c) => (
                   <button
                     key={c}
                     type="button"
-                    aria-label={`Renk ${c}`}
+                    aria-label={`${tp('rpColor')} ${c}`}
                     onClick={() => {
                       props.onToolColorChange(c);
                       if (props.selectedAnnot) props.onUpdateAnnotation(props.selectedAnnot.id, { color: c });
@@ -357,7 +533,7 @@ export function RightToolPanel(props: RightToolPanelProps) {
 
             <div>
               <label htmlFor="prop-stroke" className={labelCls}>
-                Çizgi Kalınlığı · <span className="font-mono tabular-nums">{props.toolStrokeWidth}px</span>
+                {tp('rpStrokeWidth')} · <span className="font-mono tabular-nums">{props.toolStrokeWidth}px</span>
               </label>
               <input
                 id="prop-stroke"
@@ -376,7 +552,7 @@ export function RightToolPanel(props: RightToolPanelProps) {
 
             <div>
               <label htmlFor="prop-fontsize" className={labelCls}>
-                Yazı Boyutu · <span className="font-mono tabular-nums">{props.toolFontSize}pt</span>
+                {tp('rpFontSize')} · <span className="font-mono tabular-nums">{props.toolFontSize}pt</span>
               </label>
               <input
                 id="prop-fontsize"
@@ -394,32 +570,35 @@ export function RightToolPanel(props: RightToolPanelProps) {
             </div>
 
             <div>
-              <span className={labelCls}>Damga Şablonları</span>
+              <span className={labelCls}>{tp('rpStampPresets')}</span>
               <div className="grid grid-cols-2 gap-1.5">
-                {STAMP_PRESETS.map((lbl) => (
-                  <button
-                    key={lbl}
-                    type="button"
-                    onClick={() => {
-                      props.onStampLabelChange(lbl);
-                      props.onSelectTool('stamp');
-                    }}
-                    className={`h-7 px-2 text-[11px] font-semibold rounded border transition-colors truncate ${
-                      props.activeStampLabel === lbl && props.activeTool === 'stamp'
-                        ? 'border-[#C8282B] bg-[#FDF2F2] text-[#C8282B] dark:bg-[#E04346]/15 dark:text-[#FF8A8C]'
-                        : 'border-[#E4E6EB] dark:border-[#282D38] bg-white dark:bg-[#171A21] text-[#374151] dark:text-[#CBD5E1]'
-                    }`}
-                  >
-                    {lbl}
-                  </button>
-                ))}
+                {STAMP_PRESET_KEYS.map((key) => {
+                  const lbl = tp(key);
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => {
+                        props.onStampLabelChange(lbl);
+                        props.onSelectTool('stamp');
+                      }}
+                      className={`h-7 px-2 text-[11px] font-semibold rounded border transition-colors truncate ${
+                        props.activeStampLabel === lbl && props.activeTool === 'stamp'
+                          ? 'border-[#C8282B] bg-[#FDF2F2] text-[#C8282B] dark:bg-[#E04346]/15 dark:text-[#FF8A8C]'
+                          : 'border-[#E4E6EB] dark:border-[#282D38] bg-white dark:bg-[#171A21] text-[#374151] dark:text-[#CBD5E1]'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  );
+                })}
               </div>
               <div className="flex gap-1.5 mt-2">
                 <input
                   type="text"
                   value={customStamp}
                   onChange={(e) => setCustomStamp(e.target.value)}
-                  placeholder="Özel damga metni..."
+                  placeholder={tp('rpCustomStampPh')}
                   className={inputCls}
                 />
                 <button
@@ -431,14 +610,14 @@ export function RightToolPanel(props: RightToolPanelProps) {
                   }}
                   className="px-2.5 h-8 text-[11.5px] font-medium bg-[#14161A] dark:bg-[#F1F3F6] text-white dark:text-[#14161A] rounded-md shrink-0"
                 >
-                  Seç
+                  {tp('rpPick')}
                 </button>
               </div>
             </div>
 
             <div>
               <label htmlFor="measure-unit" className={labelCls}>
-                Ölçüm Birimi
+                {tp('rpMeasureUnit')}
               </label>
               <select
                 id="measure-unit"
@@ -446,10 +625,10 @@ export function RightToolPanel(props: RightToolPanelProps) {
                 onChange={(e) => props.onMeasureUnitChange(e.target.value as 'mm' | 'cm' | 'in' | 'pt')}
                 className={inputCls}
               >
-                <option value="mm">Milimetre (mm)</option>
-                <option value="cm">Santimetre (cm)</option>
-                <option value="in">İnç (in)</option>
-                <option value="pt">Punto (pt)</option>
+                <option value="mm">{tp('rpUnitMm')}</option>
+                <option value="cm">{tp('rpUnitCm')}</option>
+                <option value="in">{tp('rpUnitIn')}</option>
+                <option value="pt">{tp('rpUnitPt')}</option>
               </select>
             </div>
 
@@ -457,22 +636,22 @@ export function RightToolPanel(props: RightToolPanelProps) {
               <div className="pt-3 border-t border-[#E4E6EB] dark:border-[#282D38] space-y-2.5">
                 <div className="flex items-center justify-between">
                   <span className="text-[12px] font-semibold text-[#14161A] dark:text-white">
-                    Seçili Öğe ({props.selectedAnnot.kind})
+                    {tp('rpSelectedItem', { kind: props.selectedAnnot.kind })}
                   </span>
                   <button
                     type="button"
                     onClick={() => props.onDeleteAnnotation(props.selectedAnnot!.id)}
-                    aria-label="Seçili öğeyi sil"
+                    aria-label={tp('rpDeleteItem')}
                     className="text-[#C8282B] hover:underline inline-flex items-center gap-1 text-[11.5px]"
                   >
                     <Trash2 className="w-3 h-3" aria-hidden="true" />
-                    Sil
+                    {tp('rpDelete')}
                   </button>
                 </div>
                 {props.selectedAnnot.kind === 'link' && (
                   <>
                     <div>
-                      <label htmlFor="link-url" className={labelCls}>Web Bağlantısı (URL)</label>
+                      <label htmlFor="link-url" className={labelCls}>{tp('rpLinkUrl')}</label>
                       <input
                         id="link-url"
                         type="url"
@@ -487,7 +666,7 @@ export function RightToolPanel(props: RightToolPanelProps) {
                       />
                     </div>
                     <div>
-                      <label htmlFor="link-page" className={labelCls}>veya Sayfa İçi Hedef</label>
+                      <label htmlFor="link-page" className={labelCls}>{tp('rpLinkPage')}</label>
                       <input
                         id="link-page"
                         type="number"
@@ -506,7 +685,7 @@ export function RightToolPanel(props: RightToolPanelProps) {
                 )}
                 <div>
                   <label htmlFor="annot-w" className={labelCls}>
-                    Genişlik · <span className="font-mono tabular-nums">{Math.round(props.selectedAnnot.width * 100)}%</span>
+                    {tp('rpWidth')} · <span className="font-mono tabular-nums">{Math.round(props.selectedAnnot.width * 100)}%</span>
                   </label>
                   <input
                     id="annot-w"
@@ -538,10 +717,10 @@ export function RightToolPanel(props: RightToolPanelProps) {
                 }
                 className="accent-[#C8282B]"
               />
-              Filigranı etkinleştir
+              {tp('wmEnable')}
             </label>
             <div>
-              <label htmlFor="wm-text" className={labelCls}>Metin</label>
+              <label htmlFor="wm-text" className={labelCls}>{tp('wmText')}</label>
               <input
                 id="wm-text"
                 type="text"
@@ -553,7 +732,7 @@ export function RightToolPanel(props: RightToolPanelProps) {
               />
             </div>
             <div>
-              <label htmlFor="wm-pos" className={labelCls}>Yerleşim</label>
+              <label htmlFor="wm-pos" className={labelCls}>{tp('wmPosition')}</label>
               <select
                 id="wm-pos"
                 value={doc.watermark.position}
@@ -567,15 +746,15 @@ export function RightToolPanel(props: RightToolPanelProps) {
                 }
                 className={inputCls}
               >
-                <option value="center">Ortala</option>
-                <option value="top">Üst Bölüm</option>
-                <option value="bottom">Alt Bölüm</option>
-                <option value="tile">Döşe (Tekrarlı)</option>
+                <option value="center">{tp('wmPosCenter')}</option>
+                <option value="top">{tp('wmPosTop')}</option>
+                <option value="bottom">{tp('wmPosBottom')}</option>
+                <option value="tile">{tp('wmPosTile')}</option>
               </select>
             </div>
             <div>
               <label htmlFor="wm-opacity" className={labelCls}>
-                Opaklık · <span className="font-mono tabular-nums">%{Math.round(doc.watermark.opacity * 100)}</span>
+                {tp('wmOpacity')} · <span className="font-mono tabular-nums">{Math.round(doc.watermark.opacity * 100)}%</span>
               </label>
               <input
                 id="wm-opacity"
@@ -593,7 +772,7 @@ export function RightToolPanel(props: RightToolPanelProps) {
             </div>
             <div>
               <label htmlFor="wm-rot" className={labelCls}>
-                Açı · <span className="font-mono tabular-nums">{doc.watermark.rotation}°</span>
+                {tp('wmAngle')} · <span className="font-mono tabular-nums">{doc.watermark.rotation}°</span>
               </label>
               <input
                 id="wm-rot"
@@ -608,11 +787,11 @@ export function RightToolPanel(props: RightToolPanelProps) {
               />
             </div>
             <div>
-              <label htmlFor="wm-range" className={labelCls}>Sayfa Aralığı (boş = tümü)</label>
+              <label htmlFor="wm-range" className={labelCls}>{tp('wmRange')}</label>
               <input
                 id="wm-range"
                 type="text"
-                placeholder="örn. 1-2, 4"
+                placeholder={tp('wmRangePh')}
                 value={doc.watermark.pageRange}
                 onChange={(e) =>
                   props.onUpdateDoc({ watermark: { ...doc.watermark, pageRange: e.target.value } })
@@ -621,7 +800,7 @@ export function RightToolPanel(props: RightToolPanelProps) {
               />
             </div>
             <div>
-              <label htmlFor="wm-color" className={labelCls}>Renk</label>
+              <label htmlFor="wm-color" className={labelCls}>{tp('rpColor')}</label>
               <input
                 id="wm-color"
                 type="color"
@@ -646,22 +825,22 @@ export function RightToolPanel(props: RightToolPanelProps) {
                 }
                 className="accent-[#C8282B]"
               />
-              Üstbilgi ve altbilgiyi etkinleştir
+              {tp('hfEnable')}
             </label>
             <p className="text-[11px] text-[#6E7485] dark:text-[#7E8696] leading-relaxed">
-              Değişkenler: <span className="font-mono">{'{sayfa}'}</span>,{' '}
+              {tp('hfVars')} <span className="font-mono">{'{sayfa}'}</span>,{' '}
               <span className="font-mono">{'{toplam}'}</span>,{' '}
               <span className="font-mono">{'{tarih}'}</span>,{' '}
               <span className="font-mono">{'{dosya}'}</span>
             </p>
             {(
               [
-                ['headerLeft', 'Üstbilgi Sol'],
-                ['headerCenter', 'Üstbilgi Orta'],
-                ['headerRight', 'Üstbilgi Sağ'],
-                ['footerLeft', 'Altbilgi Sol'],
-                ['footerCenter', 'Altbilgi Orta'],
-                ['footerRight', 'Altbilgi Sağ'],
+                ['headerLeft', tp('hfLeft')],
+                ['headerCenter', tp('hfCenter')],
+                ['headerRight', tp('hfRight')],
+                ['footerLeft', tp('hfFootLeft')],
+                ['footerCenter', tp('hfFootCenter')],
+                ['footerRight', tp('hfFootRight')],
               ] as const
             ).map(([key, label]) => (
               <div key={key}>
@@ -693,13 +872,13 @@ export function RightToolPanel(props: RightToolPanelProps) {
                 }
                 className="accent-[#C8282B]"
               />
-              Bates numaralandırmayı göster
+              {tp('batesEnable')}
             </label>
             <div className="text-[11.5px] font-mono tabular-nums text-[#C8282B] dark:text-[#FF8A8C] py-1.5 border-y border-[#E4E6EB] dark:border-[#282D38]">
-              Önizleme: {formatBatesNumber(doc.bates, 0)} → {formatBatesNumber(doc.bates, Math.max(0, doc.pageCount - 1))}
+              {tp('batesPreview')} {formatBatesNumber(doc.bates, 0)} → {formatBatesNumber(doc.bates, Math.max(0, doc.pageCount - 1))}
             </div>
             <div>
-              <label htmlFor="bates-prefix" className={labelCls}>Önek (Prefix)</label>
+              <label htmlFor="bates-prefix" className={labelCls}>{tp('batesPrefix')}</label>
               <input
                 id="bates-prefix"
                 type="text"
@@ -712,7 +891,7 @@ export function RightToolPanel(props: RightToolPanelProps) {
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label htmlFor="bates-start" className={labelCls}>Başlangıç</label>
+                <label htmlFor="bates-start" className={labelCls}>{tp('batesStart')}</label>
                 <input
                   id="bates-start"
                   type="number"
@@ -725,7 +904,7 @@ export function RightToolPanel(props: RightToolPanelProps) {
                 />
               </div>
               <div>
-                <label htmlFor="bates-digits" className={labelCls}>Hane Sayısı</label>
+                <label htmlFor="bates-digits" className={labelCls}>{tp('batesDigits')}</label>
                 <input
                   id="bates-digits"
                   type="number"
@@ -740,7 +919,7 @@ export function RightToolPanel(props: RightToolPanelProps) {
               </div>
             </div>
             <div>
-              <label htmlFor="bates-pos" className={labelCls}>Konum</label>
+              <label htmlFor="bates-pos" className={labelCls}>{tp('batesPos')}</label>
               <select
                 id="bates-pos"
                 value={doc.bates.position}
@@ -754,10 +933,10 @@ export function RightToolPanel(props: RightToolPanelProps) {
                 }
                 className={inputCls}
               >
-                <option value="bottom-right">Sağ Alt</option>
-                <option value="bottom-left">Sol Alt</option>
-                <option value="top-right">Sağ Üst</option>
-                <option value="top-left">Sol Üst</option>
+                <option value="bottom-right">{tp('batesBR')}</option>
+                <option value="bottom-left">{tp('batesBL')}</option>
+                <option value="top-right">{tp('batesTR')}</option>
+                <option value="top-left">{tp('batesTL')}</option>
               </select>
             </div>
           </div>
@@ -766,14 +945,14 @@ export function RightToolPanel(props: RightToolPanelProps) {
         {section === 'crop' && (
           <div className="space-y-3">
             <p className="text-[12px] text-[#525866] dark:text-[#A6ADBB] leading-relaxed">
-              Kırmızı kesikli çerçeve canlı önizlemedir; PDF Kaydet sırasında CropBox olarak uygulanır.
+              {tp('cropHint')}
             </p>
             {(
               [
-                ['topMm', 'Üst (mm)'],
-                ['rightMm', 'Sağ (mm)'],
-                ['bottomMm', 'Alt (mm)'],
-                ['leftMm', 'Sol (mm)'],
+                ['topMm', tp('cropTop')],
+                ['rightMm', tp('cropRight')],
+                ['bottomMm', tp('cropBottom')],
+                ['leftMm', tp('cropLeft')],
               ] as const
             ).map(([k, lbl]) => (
               <div key={k}>
@@ -802,7 +981,7 @@ export function RightToolPanel(props: RightToolPanelProps) {
               }
               className={secondaryBtn}
             >
-              Kırpmayı Sıfırla
+              {tp('cropReset')}
             </button>
           </div>
         )}
@@ -818,7 +997,7 @@ export function RightToolPanel(props: RightToolPanelProps) {
                 }
                 className="accent-[#C8282B]"
               />
-              Arka plan tonunu etkinleştir
+              {tp('bgEnable')}
             </label>
             <div className="flex gap-2">
               {['#FAF6EE', '#F1F5F9', '#FEF3C7', '#ECFDF5', '#EFF6FF'].map((c) => (
@@ -828,13 +1007,13 @@ export function RightToolPanel(props: RightToolPanelProps) {
                   onClick={() => props.onUpdateDoc({ background: { ...doc.background, color: c, enabled: true } })}
                   className="w-7 h-7 rounded border border-[#CBD5E1]"
                   style={{ backgroundColor: c }}
-                  aria-label={`Ton ${c}`}
+                  aria-label={tp('bgTint', { c })}
                 />
               ))}
             </div>
             <div>
               <label htmlFor="bg-op" className={labelCls}>
-                Yoğunluk · <span className="font-mono tabular-nums">%{Math.round(doc.background.opacity * 100)}</span>
+                {tp('bgOpacity')} · <span className="font-mono tabular-nums">{Math.round(doc.background.opacity * 100)}%</span>
               </label>
               <input
                 id="bg-op"
@@ -857,12 +1036,12 @@ export function RightToolPanel(props: RightToolPanelProps) {
           <div className="space-y-3">
             {(
               [
-                ['title', 'Başlık'],
-                ['author', 'Yazar'],
-                ['subject', 'Konu'],
-                ['keywords', 'Anahtar Kelimeler (virgülle)'],
-                ['language', 'Dil Kodu'],
-                ['creator', 'Oluşturan'],
+                ['title', tp('metaTitle')],
+                ['author', tp('metaAuthor')],
+                ['subject', tp('metaSubject')],
+                ['keywords', tp('metaKeywords')],
+                ['language', tp('metaLanguage')],
+                ['creator', tp('metaCreator')],
               ] as const
             ).map(([key, lbl]) => (
               <div key={key}>
@@ -879,10 +1058,10 @@ export function RightToolPanel(props: RightToolPanelProps) {
               </div>
             ))}
             <div className="pt-2 border-t border-[#E4E6EB] dark:border-[#282D38] text-[11.5px] font-mono tabular-nums text-[#6E7485] space-y-1">
-              <div>Sayfa: {doc.pageCount}</div>
-              <div>Boyut: {formatBytes(doc.bytes.byteLength)}</div>
+              <div>{tp('metaPages')}: {doc.pageCount}</div>
+              <div>{tp('metaSize')}: {formatBytes(doc.bytes.byteLength)}</div>
               <div>
-                Ölçü: {Math.round((doc.pages[0]?.widthPt || 595) * 0.352778)} ×{' '}
+                {tp('metaDimensions')}: {Math.round((doc.pages[0]?.widthPt || 595) * 0.352778)} ×{' '}
                 {Math.round((doc.pages[0]?.heightPt || 842) * 0.352778)} mm
               </div>
             </div>
@@ -892,15 +1071,15 @@ export function RightToolPanel(props: RightToolPanelProps) {
         {section === 'fill-sign' && (
           <div className="space-y-4">
             <div>
-              <span className={labelCls}>Hızlı Doldurma Araçları</span>
+              <span className={labelCls}>{tp('fsQuickTools')}</span>
               <div className="grid grid-cols-2 gap-1.5">
                 {(
                   [
-                    ['fill-text', 'Metin Yaz'],
-                    ['fill-check', 'Onay (✓)'],
-                    ['fill-cross', 'Çarpı (✕)'],
-                    ['fill-dot', 'Nokta (•)'],
-                    ['fill-date', 'Bugünün Tarihi'],
+                    ['fill-text', tp('fsText')],
+                    ['fill-check', tp('fsCheck')],
+                    ['fill-cross', tp('fsCross')],
+                    ['fill-dot', tp('fsDot')],
+                    ['fill-date', tp('fsDate')],
                   ] as const
                 ).map(([tool, lbl]) => (
                   <button
@@ -922,7 +1101,7 @@ export function RightToolPanel(props: RightToolPanelProps) {
             <div className="pt-2 border-t border-[#E4E6EB] dark:border-[#282D38] space-y-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-[12px] font-semibold text-[#14161A] dark:text-white">
-                  Kayıtlı İmzalarım
+                  {tp('fsSavedSigs')}
                 </span>
                 <button
                   type="button"
@@ -930,7 +1109,7 @@ export function RightToolPanel(props: RightToolPanelProps) {
                   className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-[#C8282B] dark:text-[#FF8A8C] hover:underline"
                 >
                   <Plus className="w-3 h-3" aria-hidden="true" />
-                  Yeni İmza
+                  {tp('fsNewSig')}
                 </button>
               </div>
 
@@ -940,7 +1119,7 @@ export function RightToolPanel(props: RightToolPanelProps) {
                   onClick={props.onOpenSignatureModal}
                   className={primaryBtn}
                 >
-                  İlk İmzanızı Oluşturun
+                  {tp('fsCreateFirst')}
                 </button>
               ) : (
                 <div className="space-y-2">
@@ -967,7 +1146,7 @@ export function RightToolPanel(props: RightToolPanelProps) {
                         <button
                           type="button"
                           onClick={() => props.onDeleteSignature(sig.id)}
-                          aria-label={`${sig.label} imzasını sil`}
+                          aria-label={tp('fsDeleteSig', { label: sig.label })}
                           className="p-1 text-[#6E7485] hover:text-[#C8282B]"
                         >
                           <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -976,7 +1155,7 @@ export function RightToolPanel(props: RightToolPanelProps) {
                     );
                   })}
                   <p className="text-[11px] text-[#6E7485] leading-relaxed">
-                    İmzanızı seçtikten sonra sayfada istediğiniz yere tıklayarak yerleştirin.
+                    {tp('fsPlaceHint')}
                   </p>
                 </div>
               )}
@@ -994,7 +1173,7 @@ export function RightToolPanel(props: RightToolPanelProps) {
                   props.formMode === 'edit' ? 'bg-white dark:bg-[#1E222B] text-[#14161A] dark:text-white shadow-xs' : 'text-[#6E7485]'
                 }`}
               >
-                Tasarım Modu
+                {tp('formDesignMode')}
               </button>
               <button
                 type="button"
@@ -1003,20 +1182,20 @@ export function RightToolPanel(props: RightToolPanelProps) {
                   props.formMode === 'fill' ? 'bg-white dark:bg-[#1E222B] text-[#14161A] dark:text-white shadow-xs' : 'text-[#6E7485]'
                 }`}
               >
-                Doldurma Modu
+                {tp('formFillMode')}
               </button>
             </div>
 
             <div>
-              <span className={labelCls}>Sayfaya AcroForm Alanı Ekle</span>
+              <span className={labelCls}>{tp('formAddField')}</span>
               <div className="grid grid-cols-2 gap-1.5">
                 {(
                   [
-                    ['form-text', 'Metin Kutusu'],
-                    ['form-checkbox', 'Onay Kutusu'],
-                    ['form-radio', 'Radyo Düğmesi'],
-                    ['form-dropdown', 'Açılır Liste'],
-                    ['form-signature', 'İmza Alanı'],
+                    ['form-text', tp('formText')],
+                    ['form-checkbox', tp('formCheckbox')],
+                    ['form-radio', tp('formRadio')],
+                    ['form-dropdown', tp('formDropdown')],
+                    ['form-signature', tp('formSignature')],
                   ] as const
                 ).map(([tool, lbl]) => (
                   <button
@@ -1041,17 +1220,17 @@ export function RightToolPanel(props: RightToolPanelProps) {
             {props.selectedField && (
               <div className="pt-3 border-t border-[#E4E6EB] dark:border-[#282D38] space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="font-semibold text-[12px]">Alan Özellikleri</span>
+                  <span className="font-semibold text-[12px]">{tp('formFieldProps')}</span>
                   <button
                     type="button"
                     onClick={() => props.onDeleteFormField(props.selectedField!.id)}
                     className="text-[11.5px] text-[#C8282B] hover:underline"
                   >
-                    Sil
+                    {tp('rpDelete')}
                   </button>
                 </div>
                 <div>
-                  <label htmlFor="fld-name" className={labelCls}>Alan Kimliği</label>
+                  <label htmlFor="fld-name" className={labelCls}>{tp('formFieldId')}</label>
                   <input
                     id="fld-name"
                     type="text"
@@ -1061,7 +1240,7 @@ export function RightToolPanel(props: RightToolPanelProps) {
                   />
                 </div>
                 <div>
-                  <label htmlFor="fld-label" className={labelCls}>Etiket</label>
+                  <label htmlFor="fld-label" className={labelCls}>{tp('formLabel')}</label>
                   <input
                     id="fld-label"
                     type="text"
@@ -1072,7 +1251,7 @@ export function RightToolPanel(props: RightToolPanelProps) {
                 </div>
                 {props.selectedField.type === 'dropdown' && (
                   <div>
-                    <label htmlFor="fld-opts" className={labelCls}>Seçenekler (her satırda bir)</label>
+                    <label htmlFor="fld-opts" className={labelCls}>{tp('formOptions')}</label>
                     <textarea
                       id="fld-opts"
                       rows={3}
@@ -1092,10 +1271,10 @@ export function RightToolPanel(props: RightToolPanelProps) {
             <div className="pt-2 border-t border-[#E4E6EB] dark:border-[#282D38] space-y-2">
               <button type="button" onClick={props.onExportFormJson} className={secondaryBtn}>
                 <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                Form Verisini JSON İndir
+                {tp('formExportJson')}
               </button>
               <label className={`${secondaryBtn} cursor-pointer`}>
-                JSON Verisi İçe Aktar
+                {tp('formImportJson')}
                 <input
                   type="file"
                   accept="application/json"
@@ -1114,17 +1293,17 @@ export function RightToolPanel(props: RightToolPanelProps) {
         {section === 'redact' && (
           <div className="space-y-3">
             <p className="text-[12px] text-[#525866] dark:text-[#A6ADBB] leading-relaxed">
-              Hassas metin veya görsel alanların üzerini çizerek sansür işaretleri oluşturun. Uygulandığında içerik kalıcı olarak siyah katmana gömülür ve geri alınamaz.
+              {tp('redactDesc')}
             </p>
             <button
               type="button"
               onClick={() => props.onSelectTool('redact')}
               className={secondaryBtn}
             >
-              Sansür Kutu Aracını Seç
+              {tp('redactSelectTool')}
             </button>
             <div className="text-[12px] font-mono tabular-nums py-2 border-y border-[#E4E6EB] dark:border-[#282D38]">
-              Bekleyen işaret: {pendingRedactions.length}
+              {tp('redactPending')}: {pendingRedactions.length}
             </div>
             <button
               type="button"
@@ -1133,7 +1312,7 @@ export function RightToolPanel(props: RightToolPanelProps) {
               className={primaryBtn}
             >
               <ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" />
-              {busy ? 'Uygulanıyor...' : 'Sansürleri Kalıcı Uygula'}
+              {busy ? tp('redactApplying') : tp('redactApply')}
             </button>
           </div>
         )}
@@ -1142,10 +1321,10 @@ export function RightToolPanel(props: RightToolPanelProps) {
           <div className="space-y-4">
             <div className="space-y-2">
               <h3 className="font-semibold text-[12.5px] text-[#14161A] dark:text-white">
-                Belgeyi Temizle (Sanitize)
+                {te('rpSanitizeTitle')}
               </h3>
               <p className="text-[11.5px] text-[#6E7485] leading-relaxed">
-                Yazar, başlık, anahtar kelime ve oluşturucu üstverilerini tek tıkla sıfırlar.
+                {te('rpSanitizeDesc')}
               </p>
               <button
                 type="button"
@@ -1153,40 +1332,109 @@ export function RightToolPanel(props: RightToolPanelProps) {
                 onClick={() => runBusy(props.onSanitizeMetadata)}
                 className={secondaryBtn}
               >
-                Gizli Üstverileri Temizle
+                {te('rpSanitizeBtn')}
               </button>
             </div>
 
-            <div className="pt-3 border-t border-[#E4E6EB] dark:border-[#282D38] space-y-2">
-              <h3 className="font-semibold text-[12.5px] text-[#14161A] dark:text-white">
-                Parola ve İzin Politikası
+            <div className="pt-3 border-t border-[#E4E6EB] dark:border-[#282D38] space-y-2.5">
+              <h3 className="flex items-center gap-1.5 font-semibold text-[12.5px] text-[#14161A] dark:text-white">
+                <Lock className="w-3.5 h-3.5 text-[#C8282B] dark:text-[#FF8A8C]" aria-hidden="true" />
+                {te('encHeading')}
               </h3>
               <p className="text-[11.5px] text-[#6E7485] leading-relaxed">
-                Parolalı PDF dosyalarını doğrudan açabilirsiniz. Standart AES-256 PDF şifrelemeli kaydetme, yerel macOS sürümünde (Tauri/CorePDF) etkinleşir.
+                {te('encDesc')}
               </p>
-              <input
-                type="password"
-                value={protectPwd}
-                onChange={(e) => setProtectPwd(e.target.value)}
-                placeholder="Politika notu / parola taslağı"
-                className={inputCls}
-              />
+              <div>
+                <label htmlFor="enc-user-pwd" className={labelCls}>{te('encUserPwd')}</label>
+                <input
+                  id="enc-user-pwd"
+                  type="password"
+                  value={encUserPwd}
+                  onChange={(e) => {
+                    setEncUserPwd(e.target.value);
+                    setEncStatus(null);
+                  }}
+                  placeholder={te('encUserPwdPh')}
+                  className={inputCls}
+                />
+              </div>
+              <div>
+                <label htmlFor="enc-owner-pwd" className={labelCls}>{te('encOwnerPwd')}</label>
+                <input
+                  id="enc-owner-pwd"
+                  type="password"
+                  value={encOwnerPwd}
+                  onChange={(e) => setEncOwnerPwd(e.target.value)}
+                  placeholder={te('encOwnerPwdPh')}
+                  className={inputCls}
+                />
+              </div>
+              <label className="flex items-center gap-2 text-[12px] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={encAllowPrint}
+                  onChange={(e) => setEncAllowPrint(e.target.checked)}
+                  className="accent-[#C8282B]"
+                />
+                {te('encAllowPrint')}
+              </label>
+              <label className="flex items-center gap-2 text-[12px] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={encAllowCopy}
+                  onChange={(e) => setEncAllowCopy(e.target.checked)}
+                  className="accent-[#C8282B]"
+                />
+                {te('encAllowCopy')}
+              </label>
               <button
                 type="button"
-                onClick={() =>
-                  setProtectNote(
-                    protectPwd.trim()
-                      ? 'Parola politikası belge oturumu için kaydedildi; tam AES-256 şifreleme için macOS yerel dışa aktarımını kullanın.'
-                      : 'Lütfen bir parola taslağı girin.'
-                  )
-                }
-                className={secondaryBtn}
+                disabled={encBusy || !props.onEncryptAndDownload}
+                onClick={async () => {
+                  if (!props.onEncryptAndDownload) return;
+                  if (!validateEncryptPassword(encUserPwd)) {
+                    setEncStatus({ kind: 'err', text: te('encErrShort') });
+                    return;
+                  }
+                  setEncBusy(true);
+                  setEncStatus(null);
+                  try {
+                    await props.onEncryptAndDownload({
+                      userPassword: encUserPwd,
+                      ownerPassword: encOwnerPwd.trim() || undefined,
+                      allowPrint: encAllowPrint,
+                      allowCopy: encAllowCopy,
+                    });
+                    setEncStatus({ kind: 'ok', text: te('encDoneDownload') });
+                    setEncUserPwd('');
+                    setEncOwnerPwd('');
+                  } catch (err) {
+                    setEncStatus({
+                      kind: 'err',
+                      text: err instanceof Error ? err.message : 'Error',
+                    });
+                  } finally {
+                    setEncBusy(false);
+                  }
+                }}
+                className={primaryBtn}
               >
-                Politikayı Kaydet
+                {encBusy ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                )}
+                {encBusy ? te('encBusy') : te('encBtnDownload')}
               </button>
-              {protectNote && (
-                <p className="text-[11.5px] text-[#525866] dark:text-[#A6ADBB] leading-snug">
-                  {protectNote}
+              {encStatus && (
+                <p
+                  className={`text-[11.5px] leading-snug ${
+                    encStatus.kind === 'ok'
+                      ? 'text-[#16A34A] dark:text-[#4ADE80]'
+                      : 'text-[#C8282B] dark:text-[#FF8A8C]'
+                  }`}
+                >
+                  {encStatus.text}
                 </p>
               )}
             </div>
@@ -1196,16 +1444,16 @@ export function RightToolPanel(props: RightToolPanelProps) {
         {section === 'optimize' && (
           <div className="space-y-3">
             <div className="text-[12px] font-mono tabular-nums text-[#525866] dark:text-[#A6ADBB]">
-              Mevcut boyut: {formatBytes(doc.bytes.byteLength)}
+              {tp('optCurrentSize')}: {formatBytes(doc.bytes.byteLength)}
             </div>
             <div className="grid grid-cols-3 gap-1">
               {[
-                { label: 'Baskı', s: 1.8, q: 0.88 },
-                { label: 'Dengeli', s: 1.25, q: 0.72 },
-                { label: 'Web', s: 0.9, q: 0.55 },
+                { key: 'print', label: tp('optPrint'), s: 1.8, q: 0.88 },
+                { key: 'balanced', label: tp('optBalanced'), s: 1.25, q: 0.72 },
+                { key: 'web', label: tp('optWeb'), s: 0.9, q: 0.55 },
               ].map((p) => (
                 <button
-                  key={p.label}
+                  key={p.key}
                   type="button"
                   onClick={() => {
                     setCompressScale(p.s);
@@ -1223,7 +1471,7 @@ export function RightToolPanel(props: RightToolPanelProps) {
             </div>
             <div>
               <label htmlFor="opt-q" className={labelCls}>
-                Görsel Kalitesi · <span className="font-mono tabular-nums">%{Math.round(compressQuality * 100)}</span>
+                {tp('optQuality')} · <span className="font-mono tabular-nums">{Math.round(compressQuality * 100)}%</span>
               </label>
               <input
                 id="opt-q"
@@ -1242,7 +1490,7 @@ export function RightToolPanel(props: RightToolPanelProps) {
                 onChange={(e) => setCompressGray(e.target.checked)}
                 className="accent-[#C8282B]"
               />
-              Gri tonlamaya çevir (ek tasarruf)
+              {tp('optGrayscale')}
             </label>
             <button
               type="button"
@@ -1255,14 +1503,16 @@ export function RightToolPanel(props: RightToolPanelProps) {
               }
               className={primaryBtn}
             >
-              {busy ? 'Optimize ediliyor...' : 'Optimize Et ve İndir'}
+              {busy ? tp('optBusy') : tp('optBtn')}
             </button>
             {lastCompressedSize !== null && (
               <div className="text-[11.5px] font-mono tabular-nums text-[#16A34A] dark:text-[#4ADE80] pt-1">
-                Yeni: {formatBytes(lastCompressedSize)} (
+                {tp('optNew')}: {formatBytes(lastCompressedSize)} (
                 {computeCompressionSavings(doc.bytes.byteLength, lastCompressedSize).percentSaved >= 0
-                  ? `%${computeCompressionSavings(doc.bytes.byteLength, lastCompressedSize).percentSaved} tasarruf`
-                  : 'zaten kompakt'}
+                  ? tp('optSaved', {
+                      n: computeCompressionSavings(doc.bytes.byteLength, lastCompressedSize).percentSaved,
+                    })
+                  : tp('optCompact')}
                 )
               </div>
             )}
@@ -1272,7 +1522,61 @@ export function RightToolPanel(props: RightToolPanelProps) {
         {(section === 'preflight' || section === 'accessibility') && (
           <div className="space-y-3">
             <ul className="divide-y divide-[#E4E6EB] dark:divide-[#282D38]">
-              {issues.map((issue) => (
+              {issues.map((issue) => {
+                const pagesWithoutText = doc.pages.filter((p) => p.text.trim().length < 5);
+                const pendingCount = doc.annotations.filter((a) => a.kind === 'redact' && !a.redactionApplied).length;
+                let locTitle = issue.title;
+                let locDetail = issue.detail;
+                switch (issue.id) {
+                  case 'meta-title':
+                    locTitle = tp('pfTitleMissing');
+                    locDetail = tp('pfTitleMissingDetail');
+                    break;
+                  case 'meta-title-ok':
+                    locTitle = tp('pfTitleOk');
+                    break;
+                  case 'meta-lang':
+                    locTitle = tp('pfLangMissing');
+                    locDetail = tp('pfLangMissingDetail');
+                    break;
+                  case 'meta-author':
+                    locTitle = tp('pfAuthorMissing');
+                    locDetail = tp('pfAuthorMissingDetail');
+                    break;
+                  case 'ocr-missing':
+                    locTitle = tp('pfLowText', { n: pagesWithoutText.length });
+                    locDetail = tp('pfLowTextDetail', {
+                      list: pagesWithoutText.map((p) => p.index + 1).join(', '),
+                    });
+                    break;
+                  case 'ocr-ok':
+                    locTitle = tp('pfTextOk');
+                    locDetail = `${doc.pageCount}`;
+                    break;
+                  case 'bookmarks-missing':
+                    locTitle = tp('pfNoBookmarks');
+                    locDetail = tp('pfNoBookmarksDetail');
+                    break;
+                  case 'mixed-size':
+                    locTitle = tp('pfMixedSizes');
+                    locDetail = tp('pfMixedSizesDetail');
+                    break;
+                  case 'size-ok':
+                    locTitle = tp('pfSizesOk');
+                    break;
+                  case 'pending-redact':
+                    locTitle = tp('pfPendingRedact', { n: pendingCount });
+                    locDetail = tp('pfPendingRedactDetail');
+                    break;
+                  case 'live-objects':
+                    locTitle = tp('pfAnnotsInfo', {
+                      a: doc.annotations.length,
+                      f: doc.formFields.length,
+                    });
+                    locDetail = tp('pfAnnotsInfoDetail');
+                    break;
+                }
+                return (
                 <li key={issue.id} className="py-2.5 space-y-1">
                   <div className="flex items-start gap-2">
                     {issue.severity === 'ok' ? (
@@ -1287,10 +1591,10 @@ export function RightToolPanel(props: RightToolPanelProps) {
                     )}
                     <div className="min-w-0 flex-1">
                       <div className="font-semibold text-[12px] text-[#14161A] dark:text-white">
-                        {issue.title}
+                        {locTitle}
                       </div>
                       <p className="text-[11.5px] text-[#6E7485] dark:text-[#7E8696] leading-snug mt-0.5">
-                        {issue.detail}
+                        {locDetail}
                       </p>
                       {issue.fixAction && (
                         <button
@@ -1302,13 +1606,14 @@ export function RightToolPanel(props: RightToolPanelProps) {
                           }}
                           className="mt-1 text-[11px] font-semibold text-[#C8282B] dark:text-[#FF8A8C] hover:underline"
                         >
-                          Düzeltmeye Git
+                          {tp('pfGoFix')}
                         </button>
                       )}
                     </div>
                   </div>
                 </li>
-              ))}
+                );
+              })}
             </ul>
             {section === 'preflight' && (
               <div className="pt-2 space-y-2 border-t border-[#E4E6EB] dark:border-[#282D38]">
@@ -1318,7 +1623,7 @@ export function RightToolPanel(props: RightToolPanelProps) {
                   onClick={() => runBusy(props.onFlattenPdf)}
                   className={secondaryBtn}
                 >
-                  Tüm Katmanları Düzleştir (Flatten)
+                  {tp('pfFlatten')}
                 </button>
                 <button
                   type="button"
@@ -1326,7 +1631,7 @@ export function RightToolPanel(props: RightToolPanelProps) {
                   onClick={() => runBusy(props.onGrayscalePdf)}
                   className={secondaryBtn}
                 >
-                  Gri Tonlama Baskı PDF İndir
+                  {tp('pfGrayscale')}
                 </button>
               </div>
             )}
@@ -1334,121 +1639,180 @@ export function RightToolPanel(props: RightToolPanelProps) {
         )}
 
         {section === 'scan' && (
-          <div className="space-y-3">
-            <p className="text-[11.5px] text-[#6E7485] leading-relaxed">
-              Taranmış sayfaların eğriliğini düzeltin, kontrastı artırın veya siyah-beyaz belge moduna geçin.
-            </p>
-            <label className="flex items-center gap-2 text-[12px] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={doc.scanEnhance.grayscale}
-                onChange={(e) =>
-                  props.onUpdateDoc({ scanEnhance: { ...doc.scanEnhance, grayscale: e.target.checked } })
-                }
-                className="accent-[#C8282B]"
-              />
-              Gri tonlama
-            </label>
-            <label className="flex items-center gap-2 text-[12px] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={doc.scanEnhance.highContrast}
-                onChange={(e) =>
-                  props.onUpdateDoc({ scanEnhance: { ...doc.scanEnhance, highContrast: e.target.checked } })
-                }
-                className="accent-[#C8282B]"
-              />
-              Belge netleştirme (yüksek kontrast)
-            </label>
-            <div>
-              <label htmlFor="scan-deskew" className={labelCls}>
-                Eğrilik Düzeltme · <span className="font-mono tabular-nums">{doc.scanEnhance.deskewDeg}°</span>
-              </label>
-              <input
-                id="scan-deskew"
-                type="range"
-                min={-10}
-                max={10}
-                step={0.5}
-                value={doc.scanEnhance.deskewDeg}
-                onChange={(e) =>
-                  props.onUpdateDoc({ scanEnhance: { ...doc.scanEnhance, deskewDeg: Number(e.target.value) } })
-                }
-                className="w-full accent-[#C8282B]"
-              />
+          <div className="space-y-4">
+            {/* Real Client-Side OCR */}
+            <div className="p-3 rounded-lg bg-white dark:bg-[#171A21] border border-[#E4E6EB] dark:border-[#282D38] space-y-2.5">
+              <h3 className="flex items-center gap-1.5 font-semibold text-[12.5px] text-[#14161A] dark:text-white">
+                <ScanText className="w-3.5 h-3.5 text-[#C8282B] dark:text-[#FF8A8C]" aria-hidden="true" />
+                {te('ocrHeading')}
+              </h3>
+              <p className="text-[11.5px] text-[#6E7485] leading-relaxed">
+                {te('ocrDesc')}
+              </p>
+              <div>
+                <label htmlFor="ocr-lang" className={labelCls}>{te('ocrLangLabel')}</label>
+                <select
+                  id="ocr-lang"
+                  value={ocrLang}
+                  onChange={(e) => setOcrLang(e.target.value)}
+                  className={inputCls}
+                >
+                  {OCR_LANGUAGE_OPTIONS.map((opt) => (
+                    <option key={opt.code} value={opt.code}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <button
+                type="button"
+                disabled={ocrBusy || !props.pdfJsDoc}
+                onClick={() => void handleRunOcr()}
+                className={primaryBtn}
+              >
+                {ocrBusy ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <ScanText className="w-3.5 h-3.5" aria-hidden="true" />
+                )}
+                {ocrBusy ? te('ocrBusy') : te('ocrRunBtn')}
+              </button>
+              {ocrStatus && (
+                <p className="text-[11.5px] font-mono tabular-nums text-[#525866] dark:text-[#A6ADBB]">
+                  {ocrStatus}
+                </p>
+              )}
+              {ocrError && (
+                <p className="text-[11.5px] text-[#C8282B] dark:text-[#FF8A8C]">{ocrError}</p>
+              )}
+              {ocrDoneChars !== null && ocrDoneChars > 0 && (
+                <button
+                  type="button"
+                  onClick={() => void handleDownloadSearchablePdf()}
+                  className={secondaryBtn}
+                >
+                  <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                  {te('ocrSearchablePdfBtn')}
+                </button>
+              )}
             </div>
-            <div>
-              <label htmlFor="scan-bright" className={labelCls}>
-                Parlaklık · <span className="font-mono tabular-nums">{doc.scanEnhance.brightness}</span>
+
+            <div className="pt-2 border-t border-[#E4E6EB] dark:border-[#282D38] space-y-3">
+              <p className="text-[11.5px] text-[#6E7485] leading-relaxed">
+                {te('rpScanDesc')}
+              </p>
+              <label className="flex items-center gap-2 text-[12px] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={doc.scanEnhance.grayscale}
+                  onChange={(e) =>
+                    props.onUpdateDoc({ scanEnhance: { ...doc.scanEnhance, grayscale: e.target.checked } })
+                  }
+                  className="accent-[#C8282B]"
+                />
+                {te('rpGrayscale')}
               </label>
-              <input
-                id="scan-bright"
-                type="range"
-                min={-40}
-                max={40}
-                value={doc.scanEnhance.brightness}
-                onChange={(e) =>
-                  props.onUpdateDoc({ scanEnhance: { ...doc.scanEnhance, brightness: Number(e.target.value) } })
-                }
-                className="w-full accent-[#C8282B]"
-              />
-            </div>
-            <div>
-              <label htmlFor="scan-thresh" className={labelCls}>
-                Siyah-Beyaz Eşiği · <span className="font-mono tabular-nums">{doc.scanEnhance.threshold === 0 ? 'Kapalı' : doc.scanEnhance.threshold}</span>
+              <label className="flex items-center gap-2 text-[12px] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={doc.scanEnhance.highContrast}
+                  onChange={(e) =>
+                    props.onUpdateDoc({ scanEnhance: { ...doc.scanEnhance, highContrast: e.target.checked } })
+                  }
+                  className="accent-[#C8282B]"
+                />
+                {te('rpHighContrast')}
               </label>
-              <input
-                id="scan-thresh"
-                type="range"
-                min={0}
-                max={220}
-                step={10}
-                value={doc.scanEnhance.threshold}
-                onChange={(e) =>
-                  props.onUpdateDoc({ scanEnhance: { ...doc.scanEnhance, threshold: Number(e.target.value) } })
+              <div>
+                <label htmlFor="scan-deskew" className={labelCls}>
+                  {te('rpDeskew')} · <span className="font-mono tabular-nums">{doc.scanEnhance.deskewDeg}°</span>
+                </label>
+                <input
+                  id="scan-deskew"
+                  type="range"
+                  min={-10}
+                  max={10}
+                  step={0.5}
+                  value={doc.scanEnhance.deskewDeg}
+                  onChange={(e) =>
+                    props.onUpdateDoc({ scanEnhance: { ...doc.scanEnhance, deskewDeg: Number(e.target.value) } })
+                  }
+                  className="w-full accent-[#C8282B]"
+                />
+              </div>
+              <div>
+                <label htmlFor="scan-bright" className={labelCls}>
+                  {te('rpBrightness')} · <span className="font-mono tabular-nums">{doc.scanEnhance.brightness}</span>
+                </label>
+                <input
+                  id="scan-bright"
+                  type="range"
+                  min={-40}
+                  max={40}
+                  value={doc.scanEnhance.brightness}
+                  onChange={(e) =>
+                    props.onUpdateDoc({ scanEnhance: { ...doc.scanEnhance, brightness: Number(e.target.value) } })
+                  }
+                  className="w-full accent-[#C8282B]"
+                />
+              </div>
+              <div>
+                <label htmlFor="scan-thresh" className={labelCls}>
+                  {te('rpThreshold')} · <span className="font-mono tabular-nums">{doc.scanEnhance.threshold === 0 ? te('rpOff') : doc.scanEnhance.threshold}</span>
+                </label>
+                <input
+                  id="scan-thresh"
+                  type="range"
+                  min={0}
+                  max={220}
+                  step={10}
+                  value={doc.scanEnhance.threshold}
+                  onChange={(e) =>
+                    props.onUpdateDoc({ scanEnhance: { ...doc.scanEnhance, threshold: Number(e.target.value) } })
+                  }
+                  className="w-full accent-[#C8282B]"
+                />
+              </div>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => runBusy(props.onExportEnhancedScan)}
+                className={secondaryBtn}
+              >
+                {te('rpDownloadEnhanced')}
+              </button>
+              <button type="button" onClick={props.onExportText} className={secondaryBtn}>
+                {te('rpDownloadTxt')}
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  props.onUpdateDoc({
+                    scanEnhance: {
+                      grayscale: false,
+                      highContrast: false,
+                      brightness: 0,
+                      contrast: 0,
+                      deskewDeg: 0,
+                      threshold: 0,
+                    },
+                  })
                 }
-                className="w-full accent-[#C8282B]"
-              />
+                className={secondaryBtn}
+              >
+                {te('rpResetFilters')}
+              </button>
             </div>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => runBusy(props.onExportEnhancedScan)}
-              className={primaryBtn}
-            >
-              İyileştirilmiş PDF İndir
-            </button>
-            <button type="button" onClick={props.onExportText} className={secondaryBtn}>
-              Çıkarılan Metni TXT İndir
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                props.onUpdateDoc({
-                  scanEnhance: {
-                    grayscale: false,
-                    highContrast: false,
-                    brightness: 0,
-                    contrast: 0,
-                    deskewDeg: 0,
-                    threshold: 0,
-                  },
-                })
-              }
-              className={secondaryBtn}
-            >
-              Filtreleri Sıfırla
-            </button>
           </div>
         )}
 
         {section === 'read-aloud' && (
           <div className="space-y-3">
             <p className="text-[12px] text-[#525866] dark:text-[#A6ADBB] leading-relaxed">
-              Belgeden çıkarılan metni sisteminizin ses sentezleyicisi ile sesli dinleyin.
+              {te('rpTtsDesc')}
             </p>
             <div>
-              <label htmlFor="tts-voice" className={labelCls}>Ses</label>
+              <label htmlFor="tts-voice" className={labelCls}>{te('rpVoice')}</label>
               <select
                 id="tts-voice"
                 value={selectedVoiceUri}
@@ -1456,7 +1820,7 @@ export function RightToolPanel(props: RightToolPanelProps) {
                 className={inputCls}
               >
                 {voices.length === 0 ? (
-                  <option value="">Varsayılan sistem sesi</option>
+                  <option value="">{te('rpDefaultVoice')}</option>
                 ) : (
                   voices.map((v) => (
                     <option key={v.voiceURI} value={v.voiceURI}>
@@ -1468,7 +1832,7 @@ export function RightToolPanel(props: RightToolPanelProps) {
             </div>
             <div>
               <label htmlFor="tts-rate" className={labelCls}>
-                Hız · <span className="font-mono tabular-nums">{speechRate.toFixed(2)}x</span>
+                {te('rpRate')} · <span className="font-mono tabular-nums">{speechRate.toFixed(2)}x</span>
               </label>
               <input
                 id="tts-rate"
@@ -1484,11 +1848,11 @@ export function RightToolPanel(props: RightToolPanelProps) {
             <div className="flex gap-2">
               <button type="button" onClick={handleSpeak} className={primaryBtn}>
                 <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
-                {isSpeaking ? 'Yeniden Oku' : 'Oku'}
+                {isSpeaking ? te('rpReRead') : te('rpRead')}
               </button>
               <button type="button" onClick={handleStopSpeak} className={secondaryBtn}>
                 <Square className="w-3.5 h-3.5" aria-hidden="true" />
-                Durdur
+                {te('rpStop')}
               </button>
             </div>
           </div>
@@ -1497,17 +1861,48 @@ export function RightToolPanel(props: RightToolPanelProps) {
         {section === 'actions' && (
           <div className="space-y-3">
             <p className="text-[11.5px] text-[#6E7485] leading-relaxed">
-              Tekrarlayan belge işlemlerini tek tıkla aktif belgeye uygulayın.
+              {tp('actDesc')}
             </p>
             <div className="divide-y divide-[#E4E6EB] dark:divide-[#282D38]">
-              {props.actionPipelines.map((pipe) => (
+              {props.actionPipelines.map((pipe) => {
+                const pipeName =
+                  pipe.id === 'contract-ready'
+                    ? tp('pipeContractName')
+                    : pipe.id === 'print-ready'
+                      ? tp('pipePrintName')
+                      : pipe.id === 'confidential-archive'
+                        ? tp('pipeConfName')
+                        : pipe.name;
+                const pipeDesc =
+                  pipe.id === 'contract-ready'
+                    ? tp('pipeContractDesc')
+                    : pipe.id === 'print-ready'
+                      ? tp('pipePrintDesc')
+                      : pipe.id === 'confidential-archive'
+                        ? tp('pipeConfDesc')
+                        : pipe.description;
+                const stepLabel = (id: string, fallback: string) => {
+                  switch (id) {
+                    case 's1': return tp('pipeContractS1');
+                    case 's2': return tp('pipeContractS2');
+                    case 's3': return tp('pipeContractS3');
+                    case 'p1': return tp('pipePrintS1');
+                    case 'p2': return tp('pipePrintS2');
+                    case 'p3': return tp('pipeContractS1');
+                    case 'c1': return tp('pipeConfS1');
+                    case 'c2': return tp('pipeConfS2');
+                    case 'c3': return tp('pipeConfS3');
+                    default: return fallback;
+                  }
+                };
+                return (
                 <div key={pipe.id} className="py-3 space-y-2">
                   <div>
                     <div className="font-semibold text-[12.5px] text-[#14161A] dark:text-white">
-                      {pipe.name}
+                      {pipeName}
                     </div>
                     <p className="text-[11.5px] text-[#6E7485] dark:text-[#7E8696] leading-snug mt-0.5">
-                      {pipe.description}
+                      {pipeDesc}
                     </p>
                   </div>
                   <ul className="text-[11px] text-[#525866] dark:text-[#A6ADBB] space-y-0.5">
@@ -1515,21 +1910,22 @@ export function RightToolPanel(props: RightToolPanelProps) {
                       .filter((s) => s.enabled)
                       .map((s, i) => (
                         <li key={s.id}>
-                          {i + 1}. {s.label}
+                          {i + 1}. {stepLabel(s.id, s.label)}
                         </li>
                       ))}
                   </ul>
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() => runBusy(() => props.onRunActionPipeline(pipe))}
+                    onClick={() => runBusy(() => props.onRunActionPipeline({ ...pipe, name: pipeName }))}
                     className={secondaryBtn}
                   >
                     <Play className="w-3 h-3" aria-hidden="true" />
-                    Akışı Çalıştır
+                    {tp('actRun')}
                   </button>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}
@@ -1539,20 +1935,21 @@ export function RightToolPanel(props: RightToolPanelProps) {
 
       {/* Docked Acrobat-style Right Quick Tool Rail (desktop) */}
       <nav
-        aria-label="Hızlı araç şeridi"
+        aria-label={tp('rpRailAria')}
         className="hidden lg:flex w-11 shrink-0 flex-col items-center gap-1 py-2 bg-white dark:bg-[#171A21] border-l border-[#E4E6EB] dark:border-[#282D38] overflow-y-auto no-scrollbar"
       >
         {RAIL_ITEMS.map((item) => {
           const Icon = item.icon;
           const active = section === item.id;
+          const localizedLabel = sectionTitles[item.id] || item.label;
           return (
             <button
               key={item.id}
               type="button"
               onClick={() => onChangeSection(active ? 'none' : item.id)}
-              aria-label={item.label}
+              aria-label={localizedLabel}
               aria-pressed={active}
-              title={item.label}
+              title={localizedLabel}
               className={`relative w-8 h-8 inline-flex items-center justify-center rounded-md transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8282B] ${
                 active
                   ? 'bg-[#FDF2F2] text-[#C8282B] dark:bg-[#E04346]/20 dark:text-[#FF8A8C]'

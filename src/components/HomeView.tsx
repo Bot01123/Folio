@@ -12,6 +12,7 @@ import type { RecentDocEntry, UserProfile, WorkspaceView } from '../types/pdf';
 import { TEMPLATE_DOC_LIST } from '../utils/samplePdfs';
 import { formatBytes, formatDateTr } from '../utils/pdfMath';
 import { useI18n } from '../i18n';
+import { useExtraI18n } from '../i18n/extra';
 
 interface HomeViewProps {
   userProfile: UserProfile;
@@ -20,6 +21,7 @@ interface HomeViewProps {
   onOpenFileClick: () => void;
   onOpenTemplate: (templateId: string) => void;
   onOpenCreateModal: () => void;
+  onQuickBlankPdf?: () => void;
   onNavigateView: (view: WorkspaceView) => void;
   onOpenFillSign: () => void;
   onFileDropped: (files: FileList) => void;
@@ -32,11 +34,13 @@ export function HomeView({
   onOpenFileClick,
   onOpenTemplate,
   onOpenCreateModal,
+  onQuickBlankPdf,
   onNavigateView,
   onOpenFillSign,
   onFileDropped,
 }: HomeViewProps) {
   const { t, bcp47 } = useI18n();
+  const { te } = useExtraI18n();
   const fullName = userProfile.fullName.trim();
   const hasProfile = Boolean(fullName);
 
@@ -71,29 +75,40 @@ export function HomeView({
                 {t('heroSubtitle')}
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
                 onClick={onOpenFileClick}
-                className="h-10 px-5 inline-flex items-center gap-2 text-[13.5px] font-semibold text-white bg-[#C8282B] hover:bg-[#A91F22] dark:bg-[#E04346] dark:hover:bg-[#C8282B] rounded-md transition-colors whitespace-nowrap"
+                className="h-10 px-4 inline-flex items-center gap-2 text-[13px] font-semibold text-white bg-[#C8282B] hover:bg-[#A91F22] dark:bg-[#E04346] dark:hover:bg-[#C8282B] rounded-md transition-colors whitespace-nowrap"
               >
-                <FolderOpen className="w-4 h-4" aria-hidden="true" />
+                <FolderOpen className="w-4 h-4 shrink-0" aria-hidden="true" />
                 {t('openPdf')}
               </button>
               <button
                 type="button"
                 onClick={onOpenCreateModal}
-                className="h-10 px-4 inline-flex items-center gap-2 text-[13.5px] font-medium text-[#14161A] dark:text-[#F1F3F6] bg-white dark:bg-[#171A21] border border-[#E4E6EB] dark:border-[#282D38] hover:border-[#9CA3AF] rounded-md transition-colors whitespace-nowrap"
+                className="h-10 px-3.5 inline-flex items-center gap-1.5 text-[13px] font-medium text-[#14161A] dark:text-[#F1F3F6] bg-white dark:bg-[#171A21] border border-[#E4E6EB] dark:border-[#282D38] hover:border-[#9CA3AF] rounded-md transition-colors whitespace-nowrap"
               >
-                <FilePlus2 className="w-4 h-4" aria-hidden="true" />
+                <FilePlus2 className="w-4 h-4 shrink-0" aria-hidden="true" />
                 {t('createNewPdf')}
               </button>
+              {onQuickBlankPdf && (
+                <button
+                  type="button"
+                  onClick={onQuickBlankPdf}
+                  title={te('quickBlankHint')}
+                  className="h-10 px-3.5 inline-flex items-center gap-1.5 text-[13px] font-medium text-[#14161A] dark:text-[#F1F3F6] bg-white dark:bg-[#171A21] border border-[#E4E6EB] dark:border-[#282D38] hover:border-[#C8282B] dark:hover:border-[#E04346] rounded-md transition-colors whitespace-nowrap"
+                >
+                  <FilePlus2 className="w-4 h-4 shrink-0 text-[#C8282B] dark:text-[#FF8A8C]" aria-hidden="true" />
+                  {te('quickBlankBtn')}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onOpenProfile}
-                className="h-10 px-4 inline-flex items-center gap-2 text-[13.5px] font-medium text-[#525866] dark:text-[#A6ADBB] bg-white dark:bg-[#171A21] border border-[#E4E6EB] dark:border-[#282D38] hover:border-[#9CA3AF] hover:text-[#14161A] dark:hover:text-white rounded-md transition-colors whitespace-nowrap"
+                className="h-10 px-3.5 inline-flex items-center gap-1.5 text-[13px] font-medium text-[#525866] dark:text-[#A6ADBB] bg-white dark:bg-[#171A21] border border-[#E4E6EB] dark:border-[#282D38] hover:border-[#9CA3AF] hover:text-[#14161A] dark:hover:text-white rounded-md transition-colors whitespace-nowrap"
               >
-                <User className="w-4 h-4" aria-hidden="true" />
+                <User className="w-4 h-4 shrink-0" aria-hidden="true" />
                 {hasProfile ? t('editMyInfo') : t('myInfo')}
               </button>
             </div>

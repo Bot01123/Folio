@@ -15,6 +15,9 @@ import {
 import type { PdfTabDocument } from '../types/pdf';
 import { renderPageToCanvas } from '../utils/pdfEngine';
 import { parsePageRange } from '../utils/pdfMath';
+import { useI18n } from '../i18n';
+import { useExtraI18n } from '../i18n/extra';
+import { usePanelI18n } from '../i18n/panel';
 
 interface OrganizeViewProps {
   doc: PdfTabDocument | null;
@@ -65,6 +68,8 @@ function OrganizeCard({
   onDragStart: () => void;
   onDrop: () => void;
 }) {
+  const { te } = useExtraI18n();
+  const { tp } = usePanelI18n();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
@@ -73,6 +78,8 @@ function OrganizeCard({
       // ignore cancel
     });
   }, [pdfJsDoc, pageIndex, rotation]);
+
+  const pageLbl = te('orgPageLabel', { n: pageIndex + 1 });
 
   return (
     <div
@@ -95,10 +102,10 @@ function OrganizeCard({
             type="checkbox"
             checked={selected}
             onChange={onToggleSelect}
-            aria-label={`${pageIndex + 1}. sayfayı seç`}
+            aria-label={pageLbl}
             className="accent-[#C8282B]"
           />
-          Sayfa {pageIndex + 1}
+          {pageLbl}
         </label>
         <span className="font-mono text-[10.5px] tabular-nums text-[#6E7485]">
           {rotation}°
@@ -108,7 +115,7 @@ function OrganizeCard({
       <button
         type="button"
         onClick={onOpen}
-        aria-label={`${pageIndex + 1}. sayfayı düzenleyicide aç`}
+        aria-label={pageLbl}
         className="w-full aspect-[3/4] bg-[#F3F4F6] dark:bg-[#0F1115] rounded flex items-center justify-center overflow-hidden p-2"
       >
         <canvas ref={canvasRef} className="max-w-full max-h-full object-contain bg-white shadow-sm" />
@@ -120,7 +127,7 @@ function OrganizeCard({
             type="button"
             disabled={pageIndex === 0}
             onClick={onMoveLeft}
-            aria-label={`${pageIndex + 1}. sayfayı sola taşı`}
+            aria-label={tp('orgMoveLeft', { n: pageIndex + 1 })}
             className="p-1.5 rounded text-[#525866] dark:text-[#A6ADBB] hover:bg-[#F3F4F6] dark:hover:bg-[#1E222B] disabled:opacity-30"
           >
             <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
@@ -129,7 +136,7 @@ function OrganizeCard({
             type="button"
             disabled={pageIndex >= total - 1}
             onClick={onMoveRight}
-            aria-label={`${pageIndex + 1}. sayfayı sağa taşı`}
+            aria-label={tp('orgMoveRight', { n: pageIndex + 1 })}
             className="p-1.5 rounded text-[#525866] dark:text-[#A6ADBB] hover:bg-[#F3F4F6] dark:hover:bg-[#1E222B] disabled:opacity-30"
           >
             <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -140,7 +147,7 @@ function OrganizeCard({
           <button
             type="button"
             onClick={onRotateLeft}
-            aria-label={`${pageIndex + 1}. sayfayı sola döndür`}
+            aria-label={tp('orgRotateLeft', { n: pageIndex + 1 })}
             className="p-1.5 rounded text-[#525866] dark:text-[#A6ADBB] hover:bg-[#F3F4F6] dark:hover:bg-[#1E222B]"
           >
             <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
@@ -148,7 +155,7 @@ function OrganizeCard({
           <button
             type="button"
             onClick={onRotateRight}
-            aria-label={`${pageIndex + 1}. sayfayı sağa döndür`}
+            aria-label={tp('orgRotateRight', { n: pageIndex + 1 })}
             className="p-1.5 rounded text-[#525866] dark:text-[#A6ADBB] hover:bg-[#F3F4F6] dark:hover:bg-[#1E222B]"
           >
             <RotateCw className="w-3.5 h-3.5" aria-hidden="true" />
@@ -156,7 +163,7 @@ function OrganizeCard({
           <button
             type="button"
             onClick={onDuplicate}
-            aria-label={`${pageIndex + 1}. sayfayı çoğalt`}
+            aria-label={tp('orgDuplicate', { n: pageIndex + 1 })}
             className="p-1.5 rounded text-[#525866] dark:text-[#A6ADBB] hover:bg-[#F3F4F6] dark:hover:bg-[#1E222B]"
           >
             <Copy className="w-3.5 h-3.5" aria-hidden="true" />
@@ -165,7 +172,7 @@ function OrganizeCard({
             type="button"
             disabled={total <= 1}
             onClick={onDelete}
-            aria-label={`${pageIndex + 1}. sayfayı sil`}
+            aria-label={tp('orgDelete', { n: pageIndex + 1 })}
             className="p-1.5 rounded text-[#525866] hover:text-[#C8282B] hover:bg-[#FDF2F2] dark:hover:bg-[#E04346]/15 disabled:opacity-30"
           >
             <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -177,6 +184,8 @@ function OrganizeCard({
 }
 
 export function OrganizeView(props: OrganizeViewProps) {
+  const { t } = useI18n();
+  const { te } = useExtraI18n();
   const { doc, pdfJsDoc } = props;
   const [selected, setSelected] = useState<number[]>([]);
   const [dragIdx, setDragIdx] = useState<number | null>(null);
@@ -188,14 +197,14 @@ export function OrganizeView(props: OrganizeViewProps) {
     return (
       <main className="flex-1 flex flex-col items-center justify-center bg-[#F3F4F6] dark:bg-[#0F1115] p-8 text-center gap-4">
         <p className="text-[15px] text-[#525866] dark:text-[#A6ADBB]">
-          Sayfaları düzenlemek için önce bir PDF belgesi açın.
+          {te('orgEmptyMsg')}
         </p>
         <button
           type="button"
           onClick={props.onOpenFileClick}
           className="h-9 px-4 text-[13px] font-semibold text-white bg-[#C8282B] rounded-md"
         >
-          PDF Aç
+          {t('openPdf')}
         </button>
       </main>
     );
@@ -219,7 +228,8 @@ export function OrganizeView(props: OrganizeViewProps) {
       <div className="shrink-0 bg-white dark:bg-[#171A21] border-b border-[#E4E6EB] dark:border-[#282D38] px-5 py-2.5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-[13px] font-semibold text-[#14161A] dark:text-white mr-1 tabular-nums">
-            {doc.pageCount} sayfa {selected.length > 0 ? `· ${selected.length} seçili` : ''}
+            {te('orgPageCount', { count: doc.pageCount })}{' '}
+            {selected.length > 0 ? te('orgSelectedCount', { count: selected.length }) : ''}
           </span>
           <button
             type="button"
@@ -232,16 +242,16 @@ export function OrganizeView(props: OrganizeViewProps) {
             }
             className="h-8 px-2.5 text-[12px] font-medium text-[#525866] dark:text-[#A6ADBB] hover:text-[#14161A] dark:hover:text-white rounded-md whitespace-nowrap"
           >
-            {selected.length === doc.pageCount ? 'Seçimi Kaldır' : 'Tümünü Seç'}
+            {selected.length === doc.pageCount ? te('orgDeselectAll') : te('orgSelectAll')}
           </button>
           <div className="hidden sm:block w-px h-5 bg-[#E4E6EB] dark:bg-[#282D38] mx-0.5" aria-hidden="true" />
           <button type="button" onClick={() => props.onRotatePages(targetIndices, 90)} className={btnCls}>
             <RotateCw className="w-3.5 h-3.5" aria-hidden="true" />
-            Döndür +90°
+            {te('orgRotate90')}
           </button>
           <button type="button" onClick={() => props.onInsertBlankPage(doc.pageCount - 1)} className={btnCls}>
             <FilePlus2 className="w-3.5 h-3.5" aria-hidden="true" />
-            Boş Sayfa
+            {te('orgBlankPage')}
           </button>
           <input
             ref={insertPdfRef}
@@ -256,11 +266,11 @@ export function OrganizeView(props: OrganizeViewProps) {
           />
           <button type="button" onClick={() => insertPdfRef.current?.click()} className={btnCls}>
             <FolderPlus className="w-3.5 h-3.5" aria-hidden="true" />
-            PDF Ekle
+            {te('orgInsertPdf')}
           </button>
           <button type="button" onClick={props.onReversePages} className={btnCls}>
             <ArrowLeftRight className="w-3.5 h-3.5" aria-hidden="true" />
-            Ters Sırala
+            {te('orgReverse')}
           </button>
           {selected.length > 0 && selected.length < doc.pageCount && (
             <button
@@ -272,7 +282,7 @@ export function OrganizeView(props: OrganizeViewProps) {
               className="h-8 px-3 inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#C8282B] dark:text-[#FCA5A5] bg-[#FDF2F2] dark:bg-[#2B1719] border border-[#FECACA] dark:border-[#7F1D1D] rounded-md whitespace-nowrap"
             >
               <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-              Seçilileri Sil
+              {te('orgDeleteSelected')}
             </button>
           )}
         </div>
@@ -284,9 +294,9 @@ export function OrganizeView(props: OrganizeViewProps) {
               type="text"
               value={rangeInput}
               onChange={(e) => setRangeInput(e.target.value)}
-              placeholder="Aralık: 1-2"
-              aria-label="Ayıklanacak sayfa aralığı"
-              className="w-24 h-8 px-2 text-[12px] font-mono bg-[#F7F8FA] dark:bg-[#0F1115] text-[#14161A] dark:text-[#F1F3F6] border border-[#E4E6EB] dark:border-[#282D38] rounded-md"
+              placeholder={te('orgRangePh')}
+              aria-label={te('orgRangePh')}
+              className="w-28 h-8 px-2 text-[12px] font-mono bg-[#F7F8FA] dark:bg-[#0F1115] text-[#14161A] dark:text-[#F1F3F6] border border-[#E4E6EB] dark:border-[#282D38] rounded-md"
             />
             <button
               type="button"
@@ -299,7 +309,7 @@ export function OrganizeView(props: OrganizeViewProps) {
               className={btnCls}
             >
               <Scissors className="w-3.5 h-3.5" aria-hidden="true" />
-              Ayıkla
+              {te('orgExtract')}
             </button>
           </div>
 
@@ -307,12 +317,12 @@ export function OrganizeView(props: OrganizeViewProps) {
             <select
               value={splitEvery}
               onChange={(e) => setSplitEvery(Number(e.target.value))}
-              aria-label="Her kaç sayfada bir bölünsün"
+              aria-label={te('orgSplitBtn')}
               className="h-8 px-2.5 text-[12px] font-mono bg-[#F7F8FA] dark:bg-[#0F1115] text-[#14161A] dark:text-[#F1F3F6] border border-[#E4E6EB] dark:border-[#282D38] rounded-md"
             >
               {[1, 2, 3, 5].map((n) => (
                 <option key={n} value={n}>
-                  {n} sayfa
+                  {te('orgSplitEvery', { n })}
                 </option>
               ))}
             </select>
@@ -321,7 +331,7 @@ export function OrganizeView(props: OrganizeViewProps) {
               onClick={() => props.onSplitEveryN(splitEvery)}
               className={btnCls}
             >
-              Böl
+              {te('orgSplitBtn')}
             </button>
           </div>
         </div>

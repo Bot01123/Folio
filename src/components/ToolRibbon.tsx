@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import type { ActiveTool, RightPanelSection } from '../types/pdf';
 import { useI18n } from '../i18n';
+import { usePanelI18n, type PanelKey } from '../i18n/panel';
 
 interface ToolRibbonProps {
   activeTool: ActiveTool;
@@ -48,35 +49,35 @@ interface ToolRibbonProps {
 const TOOL_GROUPS: Array<
   Array<{
     id: ActiveTool;
-    label: string;
+    labelKey: PanelKey;
     icon: typeof MousePointer2;
     shortcut?: string;
   }>
 > = [
   [
-    { id: 'select', label: 'Seç', icon: MousePointer2, shortcut: 'V' },
-    { id: 'hand', label: 'Kaydır', icon: Hand, shortcut: 'H' },
+    { id: 'select', labelKey: 'rbSelect', icon: MousePointer2, shortcut: 'V' },
+    { id: 'hand', labelKey: 'rbHand', icon: Hand, shortcut: 'H' },
   ],
   [
-    { id: 'text', label: 'Metin', icon: Type, shortcut: 'T' },
-    { id: 'link', label: 'Köprü', icon: Link2 },
+    { id: 'text', labelKey: 'rbText', icon: Type, shortcut: 'T' },
+    { id: 'link', labelKey: 'rbLink', icon: Link2 },
   ],
   [
-    { id: 'highlight', label: 'Vurgula', icon: Highlighter, shortcut: 'M' },
-    { id: 'underline', label: 'Altı Çiz', icon: Underline },
-    { id: 'strikeout', label: 'Üstü Çiz', icon: Strikethrough },
-    { id: 'note', label: 'Not', icon: MessageSquarePlus, shortcut: 'N' },
+    { id: 'highlight', labelKey: 'rbHighlight', icon: Highlighter, shortcut: 'M' },
+    { id: 'underline', labelKey: 'rbUnderline', icon: Underline },
+    { id: 'strikeout', labelKey: 'rbStrikeout', icon: Strikethrough },
+    { id: 'note', labelKey: 'rbNote', icon: MessageSquarePlus, shortcut: 'N' },
   ],
   [
-    { id: 'draw', label: 'Çizim', icon: Pencil, shortcut: 'D' },
-    { id: 'rect', label: 'Kutu', icon: Square },
-    { id: 'ellipse', label: 'Daire', icon: Circle },
-    { id: 'arrow', label: 'Ok', icon: ArrowRight },
-    { id: 'stamp', label: 'Damga', icon: Stamp },
+    { id: 'draw', labelKey: 'rbDraw', icon: Pencil, shortcut: 'D' },
+    { id: 'rect', labelKey: 'rbRect', icon: Square },
+    { id: 'ellipse', labelKey: 'rbEllipse', icon: Circle },
+    { id: 'arrow', labelKey: 'rbArrow', icon: ArrowRight },
+    { id: 'stamp', labelKey: 'rbStamp', icon: Stamp },
   ],
   [
-    { id: 'measure', label: 'Ölçüm', icon: Ruler },
-    { id: 'redact', label: 'Sansür', icon: EyeOff, shortcut: 'R' },
+    { id: 'measure', labelKey: 'rbMeasure', icon: Ruler },
+    { id: 'redact', labelKey: 'rbRedact', icon: EyeOff, shortcut: 'R' },
   ],
 ];
 
@@ -97,6 +98,7 @@ export function ToolRibbon({
   onTriggerImageUpload,
 }: ToolRibbonProps) {
   const { t } = useI18n();
+  const { tp } = usePanelI18n();
   const iconBtn = (active = false) =>
     `inline-flex items-center justify-center w-8 h-8 rounded-md transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8282B] ${
       active
@@ -111,8 +113,8 @@ export function ToolRibbon({
         <button
           type="button"
           onClick={onToggleLeft}
-          aria-label="Sol paneli aç/kapat"
-          title="Sol panel"
+          aria-label={tp('rbLeftPanelAria')}
+          title={tp('rbLeftPanel')}
           className={iconBtn(leftOpen)}
         >
           <PanelLeft className="w-4 h-4" aria-hidden="true" />
@@ -124,8 +126,8 @@ export function ToolRibbon({
           type="button"
           onClick={onUndo}
           disabled={!canUndo}
-          aria-label="Geri al"
-          title="Geri Al (⌘Z)"
+          aria-label={tp('rbUndo')}
+          title={`${tp('rbUndo')} (⌘Z)`}
           className={`${iconBtn(false)} disabled:opacity-35`}
         >
           <Undo2 className="w-4 h-4" aria-hidden="true" />
@@ -134,8 +136,8 @@ export function ToolRibbon({
           type="button"
           onClick={onRedo}
           disabled={!canRedo}
-          aria-label="İleri al"
-          title="İleri Al (⌘⇧Z)"
+          aria-label={tp('rbRedo')}
+          title={`${tp('rbRedo')} (⌘⇧Z)`}
           className={`${iconBtn(false)} disabled:opacity-35`}
         >
           <Redo2 className="w-4 h-4" aria-hidden="true" />
@@ -145,7 +147,7 @@ export function ToolRibbon({
       {/* Center: Grouped Editing & Annotation Tools (fits 1024px+ with zero overflow) */}
       <div
         role="toolbar"
-        aria-label="PDF düzenleme araçları"
+        aria-label={tp('rbToolbarAria')}
         className="flex items-center gap-0.5 shrink-0"
       >
         {TOOL_GROUPS.map((group, gIdx) => (
@@ -153,20 +155,21 @@ export function ToolRibbon({
             {gIdx > 0 && (
               <div className="w-px h-5 bg-[#E4E6EB] dark:bg-[#282D38] mx-1" aria-hidden="true" />
             )}
-            {group.map((t) => {
-              const Icon = t.icon;
-              const active = activeTool === t.id;
+            {group.map((tool) => {
+              const Icon = tool.icon;
+              const active = activeTool === tool.id;
+              const label = tp(tool.labelKey);
               return (
                 <button
-                  key={t.id}
+                  key={tool.id}
                   type="button"
                   onClick={() => {
-                    onSelectTool(t.id);
-                    if (t.id === 'redact') onTogglePanel('redact');
+                    onSelectTool(tool.id);
+                    if (tool.id === 'redact') onTogglePanel('redact');
                   }}
-                  aria-label={t.label}
+                  aria-label={label}
                   aria-pressed={active}
-                  title={t.shortcut ? `${t.label} (${t.shortcut})` : t.label}
+                  title={tool.shortcut ? `${label} (${tool.shortcut})` : label}
                   className={iconBtn(active)}
                 >
                   <Icon className="w-4 h-4" aria-hidden="true" />
@@ -177,8 +180,8 @@ export function ToolRibbon({
               <button
                 type="button"
                 onClick={onTriggerImageUpload}
-                aria-label="Görsel ekle"
-                title="Görsel Ekle"
+                aria-label={tp('rbImage')}
+                title={tp('rbImage')}
                 className={iconBtn(false)}
               >
                 <ImagePlus className="w-4 h-4" aria-hidden="true" />
@@ -235,8 +238,8 @@ export function ToolRibbon({
         <button
           type="button"
           onClick={onToggleSearch}
-          aria-label="Belge içinde ara"
-          title="Ara (⌘F)"
+          aria-label={tp('rbSearchAria')}
+          title={`${tp('rbSearch')} (⌘F)`}
           className={iconBtn(searchOpen)}
         >
           <Search className="w-4 h-4" aria-hidden="true" />
@@ -244,8 +247,8 @@ export function ToolRibbon({
         <button
           type="button"
           onClick={onPrint}
-          aria-label="Yazdır"
-          title="Yazdır (⌘P)"
+          aria-label={tp('rbPrint')}
+          title={`${tp('rbPrint')} (⌘P)`}
           className={iconBtn(false)}
         >
           <Printer className="w-4 h-4" aria-hidden="true" />
@@ -253,8 +256,8 @@ export function ToolRibbon({
         <button
           type="button"
           onClick={() => onTogglePanel(activePanel === 'none' ? 'properties' : 'none')}
-          aria-label="Sağ araç panelini aç/kapat"
-          title="Araç denetçisi"
+          aria-label={tp('rbInspectorAria')}
+          title={tp('rbInspector')}
           className={iconBtn(activePanel !== 'none')}
         >
           <PanelRight className="w-4 h-4" aria-hidden="true" />

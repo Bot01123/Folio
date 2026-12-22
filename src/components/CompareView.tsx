@@ -3,6 +3,7 @@ import { ArrowLeftRight, GitCompareArrows, Upload, X } from 'lucide-react';
 import type { PdfTabDocument } from '../types/pdf';
 import { parsePdfDetails } from '../utils/pdfEngine';
 import { diffTextLines } from '../utils/pdfMath';
+import { useExtraI18n } from '../i18n/extra';
 
 interface CompareDoc {
   name: string;
@@ -15,6 +16,7 @@ interface CompareViewProps {
 }
 
 export function CompareView({ openTabs }: CompareViewProps) {
+  const { te } = useExtraI18n();
   const [leftDoc, setLeftDoc] = useState<CompareDoc | null>(() =>
     openTabs[0]
       ? {
@@ -50,7 +52,7 @@ export function CompareView({ openTabs }: CompareViewProps) {
       if (side === 'left') setLeftDoc(data);
       else setRightDoc(data);
     } catch {
-      setError(`${file.name} okunamadı.`);
+      setError(te('cmbErrRead', { name: file.name }));
     }
   };
 
@@ -71,10 +73,10 @@ export function CompareView({ openTabs }: CompareViewProps) {
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
           <div>
             <h1 className="font-display text-[28px] font-bold tracking-tight text-[#14161A] dark:text-[#F1F3F6]">
-              Dosyaları Karşılaştır
+              {te('cmpTitle')}
             </h1>
             <p className="text-[14px] text-[#525866] dark:text-[#A6ADBB] mt-1">
-              İki PDF sürümünü seçerek sayfa sayısı ve metin bazındaki ekleme/çıkarma farklarını inceleyin.
+              {te('cmpSubtitle')}
             </p>
           </div>
           {(leftDoc || rightDoc) && (
@@ -88,7 +90,7 @@ export function CompareView({ openTabs }: CompareViewProps) {
               className="h-9 px-3.5 inline-flex items-center gap-1.5 text-[12.5px] font-medium text-[#14161A] dark:text-[#F1F3F6] bg-white dark:bg-[#171A21] border border-[#E4E6EB] dark:border-[#282D38] hover:border-[#C8282B] rounded-md whitespace-nowrap self-start sm:self-auto"
             >
               <ArrowLeftRight className="w-3.5 h-3.5" aria-hidden="true" />
-              Sürümleri Değiştir
+              {te('cmpSwap')}
             </button>
           )}
         </div>
@@ -96,8 +98,8 @@ export function CompareView({ openTabs }: CompareViewProps) {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {(
             [
-              ['left', 'Eski Sürüm (Referans)', leftDoc, leftInputRef],
-              ['right', 'Yeni Sürüm (Karşılaştırılan)', rightDoc, rightInputRef],
+              ['left', te('cmpLeftHeading'), leftDoc, leftInputRef],
+              ['right', te('cmpRightHeading'), rightDoc, rightInputRef],
             ] as const
           ).map(([side, heading, data, ref]) => (
             <div
@@ -112,7 +114,7 @@ export function CompareView({ openTabs }: CompareViewProps) {
                   <button
                     type="button"
                     onClick={() => (side === 'left' ? setLeftDoc(null) : setRightDoc(null))}
-                    aria-label={`${heading} temizle`}
+                    aria-label={heading}
                     className="p-1 text-[#6E7485] hover:text-[#C8282B] rounded"
                   >
                     <X className="w-3.5 h-3.5" aria-hidden="true" />
@@ -125,11 +127,11 @@ export function CompareView({ openTabs }: CompareViewProps) {
                     {data.name}
                   </div>
                   <div className="text-[12px] font-mono tabular-nums text-[#6E7485]">
-                    {data.pageCount} sayfa
+                    {te('orgPageCount', { count: data.pageCount })}
                   </div>
                 </div>
               ) : (
-                <p className="text-[13px] text-[#6E7485]">Belge seçilmedi.</p>
+                <p className="text-[13px] text-[#6E7485]">{te('cmpNoDoc')}</p>
               )}
 
               <div className="flex flex-wrap gap-2 pt-1">
@@ -150,7 +152,7 @@ export function CompareView({ openTabs }: CompareViewProps) {
                   className="h-8 px-3 inline-flex items-center gap-1.5 text-[12px] font-medium text-[#14161A] dark:text-[#F1F3F6] bg-[#F3F4F6] dark:bg-[#1E222B] hover:bg-[#E5E7EB] dark:hover:bg-[#282D38] rounded-md"
                 >
                   <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-                  PDF Seç
+                  {te('cmpPickPdf')}
                 </button>
                 {openTabs.map((t) => (
                   <button
@@ -182,19 +184,19 @@ export function CompareView({ openTabs }: CompareViewProps) {
             <div className="px-5 py-3 border-b border-[#E4E6EB] dark:border-[#282D38] flex flex-wrap items-center justify-between gap-2 text-[12.5px] font-mono tabular-nums">
               <div className="flex items-center gap-2 font-sans font-semibold text-[#14161A] dark:text-white">
                 <GitCompareArrows className="w-4 h-4 text-[#C8282B]" aria-hidden="true" />
-                Karşılaştırma Raporu
+                {te('cmpReportTitle')}
               </div>
               <div className="flex items-center gap-4">
-                <span className="text-[#16A34A]">+{diffResult.added} eklenen</span>
-                <span className="text-[#C8282B]">−{diffResult.removed} çıkarılan</span>
-                <span className="text-[#6E7485]">{diffResult.same} aynı</span>
+                <span className="text-[#16A34A]">{te('cmpAdded', { n: diffResult.added })}</span>
+                <span className="text-[#C8282B]">{te('cmpRemoved', { n: diffResult.removed })}</span>
+                <span className="text-[#6E7485]">{te('cmpSame', { n: diffResult.same })}</span>
               </div>
             </div>
 
             <div className="divide-y divide-[#E4E6EB]/60 dark:divide-[#282D38]/70 font-mono text-[12px] max-h-[540px] overflow-y-auto">
               {diffResult.lines.length === 0 ? (
                 <p className="p-6 text-center text-[#6E7485] font-sans">
-                  Karşılaştırılacak metin bulunamadı.
+                  {te('cmpNoText')}
                 </p>
               ) : (
                 diffResult.lines.map((line, i) => (
@@ -219,7 +221,7 @@ export function CompareView({ openTabs }: CompareViewProps) {
           </div>
         ) : (
           <div className="py-12 text-center text-[13.5px] text-[#6E7485]">
-            Fark raporunu görmek için hem eski hem yeni sürüm PDF dosyasını seçin.
+            {te('cmpPickBoth')}
           </div>
         )}
       </div>

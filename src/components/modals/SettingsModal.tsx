@@ -18,6 +18,7 @@ import type {
   UserProfile,
 } from '../../types/pdf';
 import { LANGUAGE_OPTIONS, useI18n } from '../../i18n';
+import { useExtraI18n } from '../../i18n/extra';
 
 interface SettingsModalProps {
   open: boolean;
@@ -39,7 +40,9 @@ interface SettingsModalProps {
   onOpenShortcuts: () => void;
   recentsCount: number;
   signaturesCount: number;
+  savedTabsCount?: number;
   onClearRecents: () => void;
+  onClearSession?: () => void;
 }
 
 function ToggleRow({
@@ -110,9 +113,12 @@ export function SettingsModal({
   onOpenShortcuts,
   recentsCount,
   signaturesCount,
+  savedTabsCount = 0,
   onClearRecents,
+  onClearSession,
 }: SettingsModalProps) {
   const { lang, setLang, t } = useI18n();
+  const { te } = useExtraI18n();
 
   if (!open) return null;
 
@@ -345,20 +351,44 @@ export function SettingsModal({
             </button>
           </div>
 
-          {/* Local Data */}
-          <div className="pt-3 border-t border-[#E4E6EB] dark:border-[#282D38] flex items-center justify-between gap-3">
-            <div className="text-[11.5px] text-[#6E7485] dark:text-[#7E8696] tabular-nums">
-              {t('settingsRecentsSummary', { recents: recentsCount, sigs: signaturesCount })}
+          {/* Local Data & Session */}
+          <div className="pt-3 border-t border-[#E4E6EB] dark:border-[#282D38] space-y-3">
+            {onClearSession && (
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-[12.5px] font-medium text-[#14161A] dark:text-white">
+                    {te('settingsSessionTitle')}
+                  </div>
+                  <div className="text-[11px] text-[#6E7485] dark:text-[#7E8696] leading-snug">
+                    {te('settingsSessionDesc')}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={savedTabsCount === 0}
+                  onClick={onClearSession}
+                  className="h-8 px-3 inline-flex items-center gap-1.5 text-[12px] font-medium text-[#525866] dark:text-[#A6ADBB] border border-[#E4E6EB] dark:border-[#282D38] hover:border-[#C8282B] hover:text-[#C8282B] dark:hover:text-[#FF8A8C] rounded-md disabled:opacity-40 whitespace-nowrap shrink-0"
+                >
+                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  {te('clearSessionBtn')}
+                </button>
+              </div>
+            )}
+
+            <div className="flex items-center justify-between gap-3">
+              <div className="text-[11.5px] text-[#6E7485] dark:text-[#7E8696] tabular-nums">
+                {t('settingsRecentsSummary', { recents: recentsCount, sigs: signaturesCount })}
+              </div>
+              <button
+                type="button"
+                disabled={recentsCount === 0}
+                onClick={onClearRecents}
+                className="h-8 px-3 inline-flex items-center gap-1.5 text-[12px] font-medium text-[#C8282B] dark:text-[#FF8A8C] border border-[#E4E6EB] dark:border-[#282D38] hover:border-[#C8282B] rounded-md disabled:opacity-40 whitespace-nowrap shrink-0"
+              >
+                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                {t('clearHistory')}
+              </button>
             </div>
-            <button
-              type="button"
-              disabled={recentsCount === 0}
-              onClick={onClearRecents}
-              className="h-8 px-3 inline-flex items-center gap-1.5 text-[12px] font-medium text-[#C8282B] dark:text-[#FF8A8C] border border-[#E4E6EB] dark:border-[#282D38] hover:border-[#C8282B] rounded-md disabled:opacity-40 whitespace-nowrap"
-            >
-              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-              {t('clearHistory')}
-            </button>
           </div>
 
           <div className="flex items-center gap-1.5 text-[11px] text-[#6E7485] dark:text-[#7E8696]">

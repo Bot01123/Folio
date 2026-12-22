@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   Download,
   FolderOpen,
@@ -11,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { PdfTabDocument, WorkspaceView } from '../types/pdf';
 import { useI18n } from '../i18n';
+import { useExtraI18n } from '../i18n/extra';
 
 interface TopChromeProps {
   workspaceView: WorkspaceView;
@@ -19,6 +21,7 @@ interface TopChromeProps {
   activeTabId: string | null;
   onSelectTab: (id: string) => void;
   onCloseTab: (id: string) => void;
+  onReorderTabs?: (fromId: string, toId: string) => void;
   onOpenFileClick: () => void;
   onOpenCreateModal: () => void;
   onOpenCommandPalette: () => void;
@@ -37,6 +40,7 @@ export function TopChrome({
   activeTabId,
   onSelectTab,
   onCloseTab,
+  onReorderTabs,
   onOpenFileClick,
   onOpenCreateModal,
   onOpenCommandPalette,
@@ -48,6 +52,9 @@ export function TopChrome({
   onToggleTheme,
 }: TopChromeProps) {
   const { t } = useI18n();
+  const { te } = useExtraI18n();
+  const [dragTabId, setDragTabId] = useState<string | null>(null);
+  const [dragOverTabId, setDragOverTabId] = useState<string | null>(null);
   const hasActiveDoc = Boolean(activeTabId && tabs.some((tab) => tab.id === activeTabId));
 
   const navItems: Array<{ id: WorkspaceView; label: string }> = [
@@ -227,12 +234,48 @@ export function TopChrome({
         >
           {tabs.map((tab) => {
             const active = tab.id === activeTabId;
+            const isOver = dragOverTabId === tab.id && dragTabId !== tab.id;
             return (
               <div
                 key={tab.id}
                 role="tab"
                 aria-selected={active}
+                draggable={Boolean(onReorderTabs && tabs.length > 1)}
+                title={tabs.length > 1 && onReorderTabs ? te('vpDragTabHint') : tab.name}
+                onDragStart={(e) => {
+                  setDragTabId(tab.id);
+                  e.dataTransfer.effectAllowed = 'move';
+                  e.dataTransfer.setData('text/plain', tab.id);
+                }}
+                onDragOver={(e) => {
+                  if (!onReorderTabs || !dragTabId || dragTabId === tab.id) return;
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = 'move';
+                  setDragOverTabId(tab.id);
+                }}
+                onDragLeave={() => {
+                  setDragOverTabId((cur) => (cur === tab.id ? null : cur));
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  const fromId = dragTabId || e.dataTransfer.getData('text/plain');
+                  if (onReorderTabs && fromId && fromId !== tab.id) {
+                    onReorderTabs(fromId, tab.id);
+                  }
+                  setDragTabId(null);
+                  setDragOverTabId(null);
+                }}
+                onDragEnd={() => {
+                  setDragTabId(null);
+                  setDragOverTabId(null);
+                }}
                 className={`group flex items-center gap-2 h-7 max-w-[240px] pl-3 pr-1.5 rounded-md text-[12px] transition-colors shrink-0 ${
+                  tabs.length > 1 && onReorderTabs ? 'cursor-grab active:cursor-grabbing' : ''
+                } ${
+                  isOver
+                    ? 'ring-2 ring-[#C8282B] dark:ring-[#E04346]'
+                    : ''
+                } ${
                   active
                     ? 'bg-white dark:bg-[#1E222B] text-[#14161A] dark:text-[#F1F3F6] font-semibold border border-[#E4E6EB] dark:border-[#282D38]'
                     : 'text-[#525866] dark:text-[#A6ADBB] hover:bg-[#EBEDF0] dark:hover:bg-[#1A1D25]'

@@ -3,6 +3,9 @@ import { Search, X } from 'lucide-react';
 import type { ToolCatalogItem } from '../../types/pdf';
 import { TOOL_CATALOG } from '../../utils/toolCatalog';
 import { normalizeForSearch } from '../../utils/pdfMath';
+import { useI18n } from '../../i18n';
+import { useExtraI18n } from '../../i18n/extra';
+import { useToolCatalogI18n } from '../../i18n/catalog';
 
 interface CommandPaletteProps {
   open: boolean;
@@ -11,6 +14,9 @@ interface CommandPaletteProps {
 }
 
 export function CommandPalette({ open, onClose, onSelectTool }: CommandPaletteProps) {
+  const { t } = useI18n();
+  const { te } = useExtraI18n();
+  const { getCategoryLabel, getItemLabel, getItemDescription } = useToolCatalogI18n();
   const [query, setQuery] = useState('');
   const inputRef = useRef<HTMLInputElement | null>(null);
 
@@ -25,9 +31,11 @@ export function CommandPalette({ open, onClose, onSelectTool }: CommandPalettePr
     const q = normalizeForSearch(query.trim());
     if (!q) return TOOL_CATALOG;
     return TOOL_CATALOG.filter((item) =>
-      normalizeForSearch(`${item.label} ${item.category} ${item.description} ${item.keywords.join(' ')}`).includes(q)
+      normalizeForSearch(
+        `${item.label} ${item.description} ${getItemLabel(item)} ${getItemDescription(item)} ${getCategoryLabel(item.category)} ${item.category} ${item.keywords.join(' ')}`
+      ).includes(q)
     );
-  }, [query]);
+  }, [query, getCategoryLabel, getItemLabel, getItemDescription]);
 
   if (!open) return null;
 
@@ -35,7 +43,7 @@ export function CommandPalette({ open, onClose, onSelectTool }: CommandPalettePr
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Hızlı araç arama"
+      aria-label={t('searchTools')}
       onClick={onClose}
       className="fixed inset-0 z-50 flex items-start justify-center pt-[12vh] bg-black/45 p-4"
     >
@@ -57,11 +65,11 @@ export function CommandPalette({ open, onClose, onSelectTool }: CommandPalettePr
                 onClose();
               }
             }}
-            placeholder="Bir Acrobat Pro aracı arayın (örn. Filigran, Sansür, Bates, OCR)..."
-            aria-label="Araç ara"
+            placeholder={te('cmdSearchPh')}
+            aria-label={t('searchTools')}
             className="flex-1 bg-transparent outline-none text-[14px] text-[#14161A] dark:text-[#F1F3F6]"
           />
-          <button type="button" onClick={onClose} aria-label="Kapat" className="text-[#6E7485]">
+          <button type="button" onClick={onClose} aria-label={t('close')} className="text-[#6E7485] hover:text-[#14161A] dark:hover:text-white">
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
@@ -79,10 +87,10 @@ export function CommandPalette({ open, onClose, onSelectTool }: CommandPalettePr
               >
                 <div className="min-w-0">
                   <div className="text-[13.5px] font-medium text-[#14161A] dark:text-[#F1F3F6] truncate">
-                    {item.label}
+                    {getItemLabel(item)}
                   </div>
                   <div className="text-[11.5px] text-[#6E7485] dark:text-[#7E8696] truncate">
-                    {item.category} · {item.description}
+                    {getCategoryLabel(item.category)} · {getItemDescription(item)}
                   </div>
                 </div>
                 {item.shortcut && (
@@ -95,7 +103,7 @@ export function CommandPalette({ open, onClose, onSelectTool }: CommandPalettePr
           ))}
           {matches.length === 0 && (
             <li className="px-4 py-8 text-center text-[13px] text-[#6E7485]">
-              Eşleşen araç bulunamadı.
+              {te('cmdNoMatch')}
             </li>
           )}
         </ul>

@@ -25,6 +25,7 @@ import {
   replaceDynamicTokens,
   toWinAnsiSafe,
 } from './pdfMath';
+import { hasCjkText, loadUnicodeFonts, wrapTextForWidth } from './pdfFonts';
 
 // Configure local bundled worker for offline & Tauri/Electron macOS readiness
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfjsWorkerUrl;
@@ -418,7 +419,11 @@ export async function exportModifiedPdf(
 ): Promise<Uint8Array> {
   const pdfDoc = await PDFDocument.load(doc.bytes, { ignoreEncryption: true });
   const pages = pdfDoc.getPages();
-  const helvetica = await pdfDoc.embedFont(StandardFonts.Helvetica);
+  const unicodeFonts = await loadUnicodeFonts(pdfDoc);
+  const fallbackFont = unicodeFonts ? null : await pdfDoc.embedFont(StandardFonts.Helvetica);
+  const labelFont = unicodeFonts ? unicodeFonts.regular : fallbackFont!;
+  const safeStr = (val: string) =>
+    unicodeFonts && !hasCjkText(val) ? val : toWinAnsiSafe(val);
 
   // Metadata
   if (options?.stripMetadata) {
@@ -751,7 +756,7 @@ export async function exportModifiedPdf(
       try {
         if (f.type === 'text') {
           const tf = form.createTextField(safeName);
-          if (f.value) tf.setText(toWinAnsiSafe(f.value));
+          if (f.value) tf.setText(safeStr(f.value));
           if (f.multiline) tf.enableMultiline();
           if (f.readOnly) tf.enableReadOnly();
           tf.addToPage(page, {
@@ -762,6 +767,7 @@ export async function exportModifiedPdf(
             borderWidth: 1,
             borderColor: rgb(0.45, 0.5, 0.58),
             backgroundColor: rgb(0.97, 0.98, 1),
+            font: labelFont,
           });
           tf.setFontSize(f.fontSize || 10);
         } else if (f.type === 'checkbox') {
@@ -777,11 +783,11 @@ export async function exportModifiedPdf(
           });
         } else if (f.type === 'dropdown') {
           const dd = form.createDropdown(safeName);
-          const opts = (f.options && f.options.length > 0 ? f.options : ['Seçenek 1', 'Seçenek 2']).map(
-            toWinAnsiSafe
+          const opts = (f.options && f.options.length > 0 ? f.options : ['Option 1', 'Option 2']).map(
+            safeStr
           );
           dd.setOptions(opts);
-          if (f.value) dd.select(toWinAnsiSafe(f.value));
+          if (f.value) dd.select(safeStr(f.value));
           dd.addToPage(page, {
             x: box.x,
             y: box.y,
@@ -789,17 +795,18 @@ export async function exportModifiedPdf(
             height: Math.max(20, box.height),
             borderWidth: 1,
             borderColor: rgb(0.45, 0.5, 0.58),
+            font: labelFont,
           });
         } else if (f.type === 'radio') {
           const rg = form.createRadioGroup(safeName);
-          rg.addOptionToPage(toWinAnsiSafe(f.label || 'Secenek'), page, {
+          rg.addOptionToPage(safeStr(f.label || 'Option'), page, {
             x: box.x,
             y: box.y,
             width: Math.max(14, Math.min(box.width, 22)),
             height: Math.max(14, Math.min(box.height, 22)),
             borderWidth: 1,
           });
-          if (f.checked) rg.select(toWinAnsiSafe(f.label || 'Secenek'));
+          if (f.checked) rg.select(safeStr(f.label || 'Option'));
         } else if (f.type === 'signature') {
           page.drawRectangle({
             x: box.x,
@@ -810,11 +817,11 @@ export async function exportModifiedPdf(
             borderWidth: 1,
             color: rgb(0.99, 0.96, 0.96),
           });
-          page.drawText(toWinAnsiSafe(f.label || 'Imza Alani'), {
+          page.drawText(safeStr(f.label || 'Signature'), {
             x: box.x + 6,
             y: box.y + Math.max(8, box.height / 2 - 4),
             size: 8,
-            font: helvetica,
+            font: labelFont,
             color: rgb(0.6, 0.14, 0.15),
           });
         }
@@ -1027,19 +1034,88 @@ export async function createBlankPdf(options: {
 
 export async function createTextPdf(title: string, body: string, author?: string): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
-  pdf.setTitle(title || 'Yeni Belge');
+  pdf.setTitle(title || 'Document');
   if (author) pdf.setAuthor(author);
   pdf.setCreator('Folio');
 
-  const lines = body.split('\n');
-  const linesPerPage = 42;
+  const combinedText = `${title}\n${body}`;
+  const needsCjkCanvas = hasCjkText(combinedText);
+  const unicodeFonts = needsCjkCanvas ? null : await loadUnicodeFonts(pdf);
+
+  if (unicodeFonts && !needsCjkCanvas) {
+    // True vector searchable Unicode PDF (Turkish, Latin Extended, Cyrillic, Symbols)
+    const pageW = 595.28;
+    const pageH = 841.89;
+    const marginX = 48;
+    const contentW = pageW - marginX * 2;
+    const bodySize = 11;
+    const lineHeight = 16.5;
+
+    const wrappedLines = wrapTextForWidth(body, contentW, (sample) =>
+      unicodeFonts.regular.widthOfTextAtSize(sample, bodySize)
+    );
+
+    let page = pdf.addPage([pageW, pageH]);
+    let y = pageH - 56;
+
+    if (title.trim()) {
+      const titleLines = wrapTextForWidth(title.trim(), contentW, (s) =>
+        unicodeFonts.bold.widthOfTextAtSize(s, 20)
+      );
+      for (const tl of titleLines) {
+        page.drawText(tl, {
+          x: marginX,
+          y,
+          size: 20,
+          font: unicodeFonts.bold,
+          color: rgb(0.08, 0.09, 0.1),
+        });
+        y -= 26;
+      }
+      page.drawLine({
+        start: { x: marginX, y: y + 8 },
+        end: { x: pageW - marginX, y: y + 8 },
+        thickness: 0.9,
+        color: rgb(0.89, 0.9, 0.92),
+      });
+      y -= 18;
+    }
+
+    for (const line of wrappedLines) {
+      if (y < 52) {
+        page = pdf.addPage([pageW, pageH]);
+        y = pageH - 56;
+      }
+      if (line) {
+        page.drawText(line, {
+          x: marginX,
+          y,
+          size: bodySize,
+          font: unicodeFonts.regular,
+          color: rgb(0.16, 0.18, 0.22),
+        });
+      }
+      y -= lineHeight;
+    }
+
+    return pdf.save();
+  }
+
+  // High-DPI canvas fallback for CJK scripts (zh, ja) or if font fetch fails
+  const measureCanvas = document.createElement('canvas');
+  const mctx = measureCanvas.getContext('2d')!;
+  const bodyFontSpec = '400 24px "Noto Sans CJK SC", "Noto Sans CJK JP", "PingFang SC", "Hiragino Sans", "DM Sans", sans-serif';
+  mctx.font = bodyFontSpec;
+  const wrappedLines = wrapTextForWidth(body, 998, (s) => mctx.measureText(s).width);
+
+  const linesPerPage = 40;
   const pageChunks: string[][] = [];
-  for (let i = 0; i < lines.length; i += linesPerPage) {
-    pageChunks.push(lines.slice(i, i + linesPerPage));
+  for (let i = 0; i < wrappedLines.length; i += linesPerPage) {
+    pageChunks.push(wrappedLines.slice(i, i + linesPerPage));
   }
   if (pageChunks.length === 0) pageChunks.push(['']);
 
-  const font = await pdf.embedFont(StandardFonts.Helvetica);
+  const fallbackFont = needsCjkCanvas ? null : await pdf.embedFont(StandardFonts.Helvetica);
 
   for (let p = 0; p < pageChunks.length; p++) {
     const page = pdf.addPage([595.28, 841.89]);
@@ -1053,20 +1129,20 @@ export async function createTextPdf(title: string, body: string, author?: string
     let y = 110;
     if (p === 0 && title.trim()) {
       ctx.fillStyle = '#14161A';
-      ctx.font = '700 44px "Plus Jakarta Sans", -apple-system, sans-serif';
-      ctx.fillText(title, 96, y);
-      y += 40;
+      ctx.font = '700 42px "Noto Sans CJK SC", "Noto Sans CJK JP", "PingFang SC", "Hiragino Sans", "Plus Jakarta Sans", sans-serif';
+      ctx.fillText(title, 96, y, 998);
+      y += 38;
       ctx.strokeStyle = '#E4E6EB';
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(96, y);
       ctx.lineTo(1094, y);
       ctx.stroke();
-      y += 56;
+      y += 54;
     }
 
     ctx.fillStyle = '#2A2E37';
-    ctx.font = '400 24px "DM Sans", -apple-system, sans-serif';
+    ctx.font = bodyFontSpec;
     for (const line of pageChunks[p]) {
       ctx.fillText(line, 96, y, 998);
       y += 35;
@@ -1076,15 +1152,16 @@ export async function createTextPdf(title: string, body: string, author?: string
     const img = await pdf.embedJpg(dataUrlToUint8Array(jpg));
     page.drawImage(img, { x: 0, y: 0, width: 595.28, height: 841.89 });
 
-    // Invisible searchable WinAnsi text layer for search/accessibility
-    const searchable = [p === 0 ? title : '', ...pageChunks[p]].join(' ');
-    page.drawText(toWinAnsiSafe(searchable).slice(0, 1200), {
-      x: 48,
-      y: 20,
-      size: 6,
-      font,
-      opacity: 0,
-    });
+    if (fallbackFont) {
+      const searchable = [p === 0 ? title : '', ...pageChunks[p]].join(' ');
+      page.drawText(toWinAnsiSafe(searchable).slice(0, 1200), {
+        x: 48,
+        y: 20,
+        size: 6,
+        font: fallbackFont,
+        opacity: 0,
+      });
+    }
   }
 
   return pdf.save();

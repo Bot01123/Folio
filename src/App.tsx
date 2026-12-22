@@ -19,6 +19,7 @@ import type {
   WorkspaceView,
 } from './types/pdf';
 import {
+  createBlankPdf,
   createDefaultTabDocument,
   deletePdfPages,
   duplicatePdfPage,
@@ -58,6 +59,9 @@ import {
 } from './utils/storage';
 import { registerPdfLaunchConsumer } from './utils/desktopIntegration';
 import { TEMPLATE_DOC_LIST, generateTemplatePdfBytes } from './utils/samplePdfs';
+import { reorderTabsById } from './utils/pdfFonts';
+import { encryptPdfBytes } from './utils/pdfSecurity';
+import { clearSessionTabs, loadSessionTabs, saveSessionTabs } from './utils/sessionStore';
 import { TopChrome } from './components/TopChrome';
 import { ToolRibbon } from './components/ToolRibbon';
 import { LeftSidebar } from './components/LeftSidebar';
@@ -78,6 +82,8 @@ import { ProfileModal } from './components/modals/ProfileModal';
 import { SettingsModal } from './components/modals/SettingsModal';
 import { DefaultHandlerModal } from './components/modals/DefaultHandlerModal';
 import { I18nProvider, useI18n } from './i18n';
+import { useExtraI18n } from './i18n/extra';
+import { usePanelI18n } from './i18n/panel';
 
 type HistoryMap = Record<string, ReturnType<typeof createHistoryState>>;
 
@@ -109,7 +115,9 @@ function AppShell({
   appPrefs: AppPreferences;
   updateAppPrefs: (patch: Partial<AppPreferences>) => void;
 }) {
-  const { lang, t } = useI18n();
+  const { lang, bcp47, t } = useI18n();
+  const { te } = useExtraI18n();
+  const { tp } = usePanelI18n();
   const [theme, setTheme] = useState<'light' | 'dark'>(() => loadTheme());
   const [workspaceView, setWorkspaceView] = useState<WorkspaceView>('home');
   const [tabs, setTabs] = useState<PdfTabDocument[]>([]);
@@ -123,7 +131,7 @@ function AppShell({
   const [toolColor, setToolColor] = useState('#C8282B');
   const [toolStrokeWidth, setToolStrokeWidth] = useState(2);
   const [toolFontSize, setToolFontSize] = useState(13);
-  const [activeStampLabel, setActiveStampLabel] = useState('ONAYLANDI');
+  const [activeStampLabel, setActiveStampLabel] = useState('');
   const [measureUnit, setMeasureUnit] = useState<'mm' | 'cm' | 'in' | 'pt'>('mm');
   const [formMode, setFormMode] = useState<'edit' | 'fill'>('edit');
 
@@ -178,6 +186,7 @@ function AppShell({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const imageInsertRef = useRef<HTMLInputElement | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const sessionHydratedRef = useRef(false);
 
   const showToast = useCallback((msg: string, kind: 'ok' | 'error' = 'ok') => {
     setToast({ msg, kind });
@@ -253,14 +262,14 @@ function AppShell({
           setPasswordPrompt({
             name,
             bytes,
-            error: opts?.password ? 'Parola hatalı, tekrar deneyin.' : undefined,
+            error: opts?.password ? tp('toastOpenFail', { name, msg }) : undefined,
           });
           return;
         }
-        showToast(`${name} açılamadı: ${msg}`, 'error');
+        showToast(tp('toastOpenFail', { name, msg }), 'error');
       }
     },
-    [pushRecent, showToast]
+    [pushRecent, showToast, tp]
   );
 
   // Keep mobile default sidebar collapsed and collapse on narrow resize
@@ -280,15 +289,88 @@ function AppShell({
   useEffect(() => {
     return registerPdfLaunchConsumer(async (name, bytes) => {
       await openPdfBytes(name, bytes, { switchToEditor: true });
-      showToast(`${name} Folio ile açıldı.`);
+      showToast(tp('toastOpenedWith', { name }));
     });
-  }, [openPdfBytes, showToast]);
+  }, [openPdfBytes, showToast, tp]);
+
+  // Restore open tabs & edits from IndexedDB on initial mount
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const snapshot = await loadSessionTabs();
+        if (cancelled) return;
+        if (snapshot && snapshot.tabs.length > 0) {
+          const restoredTabs: PdfTabDocument[] = [];
+          const restoredDocs: Record<string, pdfjsLib.PDFDocumentProxy> = {};
+          const restoredHistory: HistoryMap = {};
+          for (const saved of snapshot.tabs) {
+            try {
+              const parsed = await parsePdfDetails(saved.bytes, saved.name, saved.password);
+              restoredTabs.push({
+                ...saved,
+                pageCount: parsed.pageCount,
+                pages: saved.pages?.length === parsed.pageCount ? saved.pages : parsed.pages,
+              });
+              restoredDocs[saved.id] = parsed.pdfDoc;
+              restoredHistory[saved.id] = createHistoryState({
+                annotations: saved.annotations || [],
+                formFields: saved.formFields || [],
+              });
+            } catch {
+              // Skip unreadable saved tab
+            }
+          }
+          if (!cancelled && restoredTabs.length > 0) {
+            setTabs(restoredTabs);
+            setPdfJsDocs(restoredDocs);
+            setHistoryMap(restoredHistory);
+            const activeExists =
+              snapshot.activeTabId && restoredTabs.some((tb) => tb.id === snapshot.activeTabId);
+            setActiveTabId(activeExists ? snapshot.activeTabId : restoredTabs[0].id);
+            setCurrentPage(Math.max(0, snapshot.currentPage || 0));
+            setWorkspaceView('editor');
+            showToast(te('toastSessionRestored', { count: restoredTabs.length }));
+          }
+        }
+      } finally {
+        if (!cancelled) sessionHydratedRef.current = true;
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Debounced IndexedDB auto-save whenever tabs/active tab/page changes
+  useEffect(() => {
+    if (!sessionHydratedRef.current) return;
+    const timer = window.setTimeout(() => {
+      void saveSessionTabs(tabs, activeTabId, currentPage);
+    }, 700);
+    return () => window.clearTimeout(timer);
+  }, [tabs, activeTabId, currentPage]);
 
   const handleOpenTemplate = async (templateId: string) => {
     const desc = TEMPLATE_DOC_LIST.find((s) => s.id === templateId);
     if (!desc) return;
-    const bytes = await generateTemplatePdfBytes(templateId, userProfile);
+    const bytes = await generateTemplatePdfBytes(templateId, userProfile, lang);
     await openPdfBytes(desc.fileName, bytes, { sampleId: templateId, switchToEditor: true });
+  };
+
+  const handleQuickBlankPdf = async () => {
+    const fileName = te('quickBlankFileName');
+    const cleanTitle = fileName.replace(/\.pdf$/i, '');
+    const bytes = await createBlankPdf({
+      pageSize: 'A4',
+      orientation: 'portrait',
+      pageCount: 1,
+      title: cleanTitle,
+      author: userProfile.fullName || undefined,
+    });
+    await openPdfBytes(fileName, bytes, { switchToEditor: true });
+    showToast(t('toastCreated', { name: fileName }));
   };
 
   const handleFilesSelected = useCallback(
@@ -539,14 +621,14 @@ function AppShell({
       else if (item.target === 'export') setExportModalOpen(true);
     } else if (item.actionType === 'panel') {
       if (!activeDoc) {
-        showToast('Bu aracı kullanmak için önce bir PDF açın.', 'error');
+        showToast(tp('toastNeedPdf'), 'error');
         return;
       }
       setWorkspaceView('editor');
       setRightSection(item.target as RightPanelSection);
     } else if (item.actionType === 'tool') {
       if (!activeDoc) {
-        showToast('Bu aracı kullanmak için önce bir PDF açın.', 'error');
+        showToast(tp('toastNeedPdf'), 'error');
         return;
       }
       setWorkspaceView('editor');
@@ -577,7 +659,7 @@ function AppShell({
       commitHistory([...activeDoc.annotations, annot], activeDoc.formFields);
       setSelectedAnnotId(id);
       setActiveTool('select');
-      showToast('Görsel sayfaya eklendi.');
+      showToast(tp('toastImageAdded'));
     };
     reader.readAsDataURL(file);
   };
@@ -643,6 +725,7 @@ function AppShell({
             return next;
           });
         }}
+        onReorderTabs={(fromId, toId) => setTabs((prev) => reorderTabsById(prev, fromId, toId))}
         onOpenFileClick={() => fileInputRef.current?.click()}
         onOpenCreateModal={() => setCreateModalOpen(true)}
         onOpenCommandPalette={() => setCommandOpen(true)}
@@ -662,6 +745,7 @@ function AppShell({
           onOpenFileClick={() => fileInputRef.current?.click()}
           onOpenTemplate={handleOpenTemplate}
           onOpenCreateModal={() => setCreateModalOpen(true)}
+          onQuickBlankPdf={() => void handleQuickBlankPdf()}
           onNavigateView={setWorkspaceView}
           onOpenFillSign={() => {
             if (activeDoc) {
@@ -682,11 +766,11 @@ function AppShell({
           openTabs={tabs}
           onMergedOpen={async (name, bytes) => {
             await openPdfBytes(name, bytes, { switchToEditor: true });
-            showToast(`${name} birleştirildi ve açıldı.`);
+            showToast(tp('toastMerged', { name }));
           }}
           onMergedDownload={(name, bytes) => {
             downloadBytes(bytes, name);
-            showToast(`${name} indirildi.`);
+            showToast(name);
           }}
         />
       )}
@@ -705,23 +789,23 @@ function AppShell({
           onRotatePages={async (indices, delta) => {
             if (!activeDoc) return;
             const bytes = await rotatePdfPages(activeDoc.bytes, indices, delta);
-            await reloadActiveDocBytes(bytes, { toast: 'Sayfalar döndürüldü.' });
+            await reloadActiveDocBytes(bytes, { toast: tp('toastPagesRotated') });
           }}
           onDeletePages={async (indices) => {
             if (!activeDoc) return;
             try {
               const bytes = await deletePdfPages(activeDoc.bytes, indices);
               await reloadActiveDocBytes(bytes, {
-                toast: `${indices.length} sayfa silindi.`,
+                toast: tp('toastPageDeleted', { n: indices.length }),
               });
             } catch (e) {
-              showToast(e instanceof Error ? e.message : 'Silinemedi', 'error');
+              showToast(e instanceof Error ? e.message : tp('toastDeleteFail'), 'error');
             }
           }}
           onDuplicatePage={async (pageIndex) => {
             if (!activeDoc) return;
             const bytes = await duplicatePdfPage(activeDoc.bytes, pageIndex);
-            await reloadActiveDocBytes(bytes, { toast: `Sayfa ${pageIndex + 1} çoğaltıldı.` });
+            await reloadActiveDocBytes(bytes, { toast: tp('toastPageDup', { n: pageIndex + 1 }) });
           }}
           onReorderPage={async (from, to) => {
             if (!activeDoc) return;
@@ -731,7 +815,7 @@ function AppShell({
               to
             );
             const bytes = await reorderPdfPages(activeDoc.bytes, order);
-            await reloadActiveDocBytes(bytes, { toast: 'Sayfa sırası güncellendi.' });
+            await reloadActiveDocBytes(bytes, { toast: tp('toastPageOrder') });
           }}
           onReversePages={async () => {
             if (!activeDoc) return;
@@ -740,12 +824,12 @@ function AppShell({
               (_, i) => activeDoc.pageCount - 1 - i
             );
             const bytes = await reorderPdfPages(activeDoc.bytes, order);
-            await reloadActiveDocBytes(bytes, { toast: 'Sayfalar ters sıralandı.' });
+            await reloadActiveDocBytes(bytes, { toast: tp('toastPageOrder') });
           }}
           onInsertBlankPage={async (afterIndex) => {
             if (!activeDoc) return;
             const bytes = await insertBlankPdfPage(activeDoc.bytes, afterIndex);
-            await reloadActiveDocBytes(bytes, { toast: 'Boş sayfa eklendi.' });
+            await reloadActiveDocBytes(bytes, { toast: tp('toastBlankInserted') });
           }}
           onInsertFromPdf={async (file) => {
             if (!activeDoc) return;
@@ -754,16 +838,16 @@ function AppShell({
               { name: activeDoc.name, bytes: activeDoc.bytes, type: 'pdf' },
               { name: file.name, bytes: other, type: 'pdf' },
             ]);
-            await reloadActiveDocBytes(merged, { toast: `${file.name} sayfaları eklendi.` });
+            await reloadActiveDocBytes(merged, { toast: tp('toastMerged', { name: file.name }) });
           }}
           onExtractRange={async (indices) => {
             if (!activeDoc) return;
             const extracted = await extractPdfPages(activeDoc.bytes, indices);
             downloadBytes(
               extracted,
-              `${activeDoc.name.replace(/\.pdf$/i, '')}_ayiklanan.pdf`
+              `${activeDoc.name.replace(/\.pdf$/i, '')}_extract.pdf`
             );
-            showToast(`${indices.length} sayfa ayrı PDF olarak indirildi.`);
+            showToast(tp('toastSplitDone', { n: indices.length }));
           }}
           onSplitEveryN={async (n) => {
             if (!activeDoc) return;
@@ -776,11 +860,11 @@ function AppShell({
               const bytes = await extractPdfPages(activeDoc.bytes, idxs);
               downloadBytes(
                 bytes,
-                `${activeDoc.name.replace(/\.pdf$/i, '')}_bolum_${part}.pdf`
+                `${activeDoc.name.replace(/\.pdf$/i, '')}_part_${part}.pdf`
               );
               part++;
             }
-            showToast(`${part - 1} parçaya bölündü ve indirildi.`);
+            showToast(tp('toastSplitDone', { n: part - 1 }));
           }}
         />
       )}
@@ -820,14 +904,14 @@ function AppShell({
                     onJumpPage={setCurrentPage}
                     onRotatePage={async (idx, delta) => {
                       const bytes = await rotatePdfPages(activeDoc.bytes, [idx], delta);
-                      await reloadActiveDocBytes(bytes, { toast: `Sayfa ${idx + 1} döndürüldü.` });
+                      await reloadActiveDocBytes(bytes, { toast: tp('toastPageRotated', { n: idx + 1 }) });
                     }}
                     onDeletePage={async (idx) => {
                       try {
                         const bytes = await deletePdfPages(activeDoc.bytes, [idx]);
-                        await reloadActiveDocBytes(bytes, { toast: `Sayfa ${idx + 1} silindi.` });
+                        await reloadActiveDocBytes(bytes, { toast: tp('toastPageDeleted', { n: idx + 1 }) });
                       } catch (e) {
-                        showToast(e instanceof Error ? e.message : 'Silinemedi', 'error');
+                        showToast(e instanceof Error ? e.message : tp('toastDeleteFail'), 'error');
                       }
                     }}
                     onAddBookmark={(title, pageIndex) => {
@@ -837,7 +921,7 @@ function AppShell({
                           { id: `bm-${Date.now()}`, title, pageIndex, source: 'user' },
                         ],
                       });
-                      showToast('Yer imi eklendi.');
+                      showToast(title);
                     }}
                     onDeleteBookmark={(id) =>
                       updateActiveDoc({
@@ -874,7 +958,7 @@ function AppShell({
                             },
                           ],
                         });
-                        showToast(`${file.name} eklendi.`);
+                        showToast(file.name);
                       };
                       reader.readAsDataURL(file);
                     }}
@@ -1028,13 +1112,13 @@ function AppShell({
                     await reloadActiveDocBytes(redactedBytes, {
                       keepAnnotations: false,
                       keepForms: false,
-                      toast: 'Sansürler kalıcı olarak uygulandı ve alttaki katman temizlendi.',
+                      toast: tp('toastRedacted'),
                     });
                   }}
                   onSanitizeMetadata={async () => {
                     const clean = await exportModifiedPdf(activeDoc, { stripMetadata: true });
                     await reloadActiveDocBytes(clean, {
-                      toast: 'Tüm gizli üstveriler belgeden temizlendi.',
+                      toast: tp('toastSanitized'),
                     });
                   }}
                   onCompressPdf={async (scale, quality, grayscale) => {
@@ -1047,7 +1131,7 @@ function AppShell({
                       compressed,
                       `${activeDoc.name.replace(/\.pdf$/i, '')}_optimize.pdf`
                     );
-                    showToast('Optimize edilmiş PDF indirildi.');
+                    showToast(tp('toastOptimized'));
                     return compressed.byteLength;
                   }}
                   onFlattenPdf={async () => {
@@ -1058,7 +1142,7 @@ function AppShell({
                     await reloadActiveDocBytes(flat, {
                       keepAnnotations: false,
                       keepForms: false,
-                      toast: 'Belge katmanları düzleştirildi.',
+                      toast: tp('toastFlattened'),
                     });
                   }}
                   onGrayscalePdf={async () => {
@@ -1071,7 +1155,7 @@ function AppShell({
                       gray,
                       `${activeDoc.name.replace(/\.pdf$/i, '')}_gri_baski.pdf`
                     );
-                    showToast('Gri tonlama PDF indirildi.');
+                    showToast(tp('toastOptimized'));
                   }}
                   onExportEnhancedScan={async () => {
                     const enhanced = await rasterizePdf(activeDoc, {
@@ -1081,16 +1165,16 @@ function AppShell({
                     });
                     downloadBytes(
                       enhanced,
-                      `${activeDoc.name.replace(/\.pdf$/i, '')}_iyilestirildi.pdf`
+                      `${activeDoc.name.replace(/\.pdf$/i, '')}_enhanced.pdf`
                     );
-                    showToast('İyileştirilmiş tarama PDF indirildi.');
+                    showToast(tp('toastScanExported'));
                   }}
                   onExportText={() => {
                     downloadBlob(
                       new Blob([exportDocumentAsText(activeDoc)], { type: 'text/plain;charset=utf-8' }),
                       `${activeDoc.name.replace(/\.pdf$/i, '')}.txt`
                     );
-                    showToast('Metin (.txt) indirildi.');
+                    showToast(`${activeDoc.name.replace(/\.pdf$/i, '')}.txt`);
                   }}
                   onExportFormJson={() => {
                     const payload = JSON.stringify(
@@ -1105,9 +1189,9 @@ function AppShell({
                     );
                     downloadBlob(
                       new Blob([payload], { type: 'application/json;charset=utf-8' }),
-                      `${activeDoc.name.replace(/\.pdf$/i, '')}_form_verisi.json`
+                      `${activeDoc.name.replace(/\.pdf$/i, '')}_form_data.json`
                     );
-                    showToast('Form verisi JSON indirildi.');
+                    showToast(`${activeDoc.name.replace(/\.pdf$/i, '')}_form_data.json`);
                   }}
                   onImportFormJson={(file) => {
                     const reader = new FileReader();
@@ -1126,9 +1210,9 @@ function AppShell({
                           return { ...f, value: String(hit.value ?? '') };
                         });
                         commitHistory(activeDoc.annotations, nextFields);
-                        showToast('Form verisi içe aktarıldı.');
+                        showToast(tp('toastFormImported'));
                       } catch {
-                        showToast('Geçersiz JSON dosyası.', 'error');
+                        showToast(tp('toastInvalidJson'), 'error');
                       }
                     };
                     reader.readAsText(file);
@@ -1144,7 +1228,7 @@ function AppShell({
                       if (step.type === 'watermark') {
                         working = {
                           ...working,
-                          watermark: { ...working.watermark, enabled: true, text: step.param || 'GİZLİ' },
+                          watermark: { ...working.watermark, enabled: true, text: step.param && step.param !== 'GİZLİ' ? step.param : tp('stampConfidential') },
                         };
                       } else if (step.type === 'header-footer') {
                         working = {
@@ -1154,12 +1238,12 @@ function AppShell({
                       } else if (step.type === 'bates') {
                         working = {
                           ...working,
-                          bates: { ...working.bates, enabled: true, prefix: step.param || 'KGT-' },
+                          bates: { ...working.bates, enabled: true, prefix: step.param || 'DOC-' },
                         };
                       } else if (step.type === 'set-metadata') {
                         working = {
                           ...working,
-                          metadata: { ...working.metadata, language: step.param || 'tr-TR' },
+                          metadata: { ...working.metadata, language: bcp47 || (lang === 'tr' ? 'tr-TR' : 'en-US') },
                         };
                       } else if (step.type === 'sanitize') doSanitize = true;
                       else if (step.type === 'grayscale') doGray = true;
@@ -1178,7 +1262,7 @@ function AppShell({
                     await reloadActiveDocBytes(resultBytes, {
                       keepAnnotations: !(doFlatten || doGray),
                       keepForms: !(doFlatten || doGray),
-                      toast: `“${pipeline.name}” akışı tamamlandı.`,
+                      toast: tp('toastActionDone', { name: pipeline.name }),
                     });
                   }}
                   onOpenAddBookmark={() => {
@@ -1216,6 +1300,16 @@ function AppShell({
                     setSelectedAnnotId(id);
                     setActiveTool('select');
                     showToast(t('toastAiInserted'));
+                  }}
+                  pdfJsDoc={activePdfJs}
+                  onEncryptAndDownload={async (opts) => {
+                    const exported = await exportModifiedPdf(activeDoc);
+                    const encrypted = await encryptPdfBytes(exported, opts);
+                    downloadBytes(
+                      encrypted,
+                      `${activeDoc.name.replace(/\.pdf$/i, '')}_encrypted.pdf`,
+                    );
+                    showToast(te('encDoneDownload'));
                   }}
                 />
               </div>
@@ -1258,7 +1352,7 @@ function AppShell({
           setActiveSignature(sig);
           setActiveTool('signature');
           setRightSection('fill-sign');
-          showToast('İmza kaydedildi. Sayfada tıklayarak yerleştirin.');
+          showToast(tp('toastSigSaved'));
         }}
       />
 
@@ -1339,10 +1433,15 @@ function AppShell({
         onOpenShortcuts={() => setShortcutsOpen(true)}
         recentsCount={recents.length}
         signaturesCount={signatures.length}
+        savedTabsCount={tabs.length}
         onClearRecents={() => {
           setRecents([]);
           saveRecentDocs([]);
           showToast(t('toastHistoryCleared'));
+        }}
+        onClearSession={async () => {
+          await clearSessionTabs();
+          showToast(te('toastSessionCleared'));
         }}
       />
 

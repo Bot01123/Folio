@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
+  FilePlus2,
   Loader2,
   RotateCcw,
   Sparkles,
@@ -20,6 +21,7 @@ import {
   splitTextWithHighlights,
 } from '../../utils/spellCheck';
 import { useI18n } from '../../i18n';
+import { useExtraI18n } from '../../i18n/extra';
 
 interface CreatePdfModalProps {
   open: boolean;
@@ -43,6 +45,7 @@ export function CreatePdfModal({
   onCreated,
 }: CreatePdfModalProps) {
   const { lang, bcp47, t } = useI18n();
+  const { te } = useExtraI18n();
   const [mode, setMode] = useState<'blank' | 'text' | 'images'>('blank');
   const [title, setTitle] = useState('');
   const [author, setAuthor] = useState(defaultAuthor);
@@ -212,6 +215,36 @@ export function CreatePdfModal({
     }
   };
 
+  const resetDraft = () => {
+    setTitle('');
+    setTextBody('');
+    setPrevTextBody(null);
+    setSuggestion('');
+    setAiPrompt('');
+    setAiSpellIssues([]);
+    setSelectedImages([]);
+  };
+
+  const handleQuickBlank = async () => {
+    setBusy(true);
+    try {
+      const fileName = te('quickBlankFileName');
+      const cleanTitle = fileName.replace(/\.pdf$/i, '');
+      const bytes = await createBlankPdf({
+        pageSize: 'A4',
+        orientation: 'portrait',
+        pageCount: 1,
+        title: cleanTitle,
+        author: author.trim() || undefined,
+      });
+      await onCreated(fileName, bytes);
+      resetDraft();
+      onClose();
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleCreate = async () => {
     setBusy(true);
     try {
@@ -240,13 +273,7 @@ export function CreatePdfModal({
         bytes = await mergePdfSources(sources);
       }
       await onCreated(fileName, bytes);
-      setTitle('');
-      setTextBody('');
-      setPrevTextBody(null);
-      setSuggestion('');
-      setAiPrompt('');
-      setAiSpellIssues([]);
-      setSelectedImages([]);
+      resetDraft();
       onClose();
     } finally {
       setBusy(false);
@@ -280,6 +307,29 @@ export function CreatePdfModal({
         </div>
 
         <div className="p-5 space-y-4 text-[13px] overflow-y-auto">
+          {/* 1-click instant plain blank PDF */}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void handleQuickBlank()}
+            className="w-full px-3.5 py-2.5 flex items-center justify-between gap-3 rounded-lg bg-[#FDF2F2] dark:bg-[#E04346]/12 border border-[#FECACA] dark:border-[#E04346]/35 hover:border-[#C8282B] dark:hover:border-[#E04346] transition-colors text-left disabled:opacity-50"
+          >
+            <span className="flex items-center gap-2.5 min-w-0">
+              <FilePlus2 className="w-4 h-4 text-[#C8282B] dark:text-[#FF8A8C] shrink-0" aria-hidden="true" />
+              <span className="min-w-0">
+                <span className="block font-semibold text-[13px] text-[#14161A] dark:text-white leading-tight">
+                  {te('quickBlankBtn')}
+                </span>
+                <span className="block text-[11.5px] text-[#525866] dark:text-[#A6ADBB] leading-tight mt-0.5">
+                  {te('quickBlankHint')}
+                </span>
+              </span>
+            </span>
+            <span className="text-[11.5px] font-semibold text-[#C8282B] dark:text-[#FF8A8C] shrink-0">
+              A4 →
+            </span>
+          </button>
+
           <div className="grid grid-cols-3 gap-1 p-1 bg-[#F3F4F6] dark:bg-[#0F1115] rounded-md font-medium text-[12.5px]">
             {[
               { id: 'blank' as const, label: t('createBlank') },

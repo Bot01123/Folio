@@ -36,6 +36,8 @@ import {
 } from '../utils/pdfMath';
 import { applySpellFix, findSpellIssues } from '../utils/spellCheck';
 import { useI18n } from '../i18n';
+import { useExtraI18n } from '../i18n/extra';
+import { usePanelI18n } from '../i18n/panel';
 
 interface PdfViewportProps {
   doc: PdfTabDocument;
@@ -157,6 +159,7 @@ function PdfPageSheet({
   sheetRef: (el: HTMLDivElement | null) => void;
 }) {
   const { lang, bcp47 } = useI18n();
+  const { tp } = usePanelI18n();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const overlayRef = useRef<HTMLDivElement | null>(null);
   const [pageSize, setPageSize] = useState<{ w: number; h: number }>({
@@ -227,7 +230,7 @@ function PdfPageSheet({
         y: pt.y,
         width: 0.28,
         height: 0.06,
-        text: activeTool === 'fill-text' ? 'Metin girin' : 'Yeni metin kutusu',
+        text: activeTool === 'fill-text' ? tp('fsText') : tp('vpPageTextBox'),
         color: toolColor === '#F59E0B' ? '#14161A' : toolColor,
         fontSize: toolFontSize,
         author: authorName,
@@ -247,7 +250,7 @@ function PdfPageSheet({
         y: pt.y,
         width: 0.2,
         height: 0.045,
-        text: new Date().toLocaleDateString('tr-TR'),
+        text: new Date().toLocaleDateString(bcp47),
         color: '#14161A',
         fontSize: 12,
         author: authorName,
@@ -285,7 +288,7 @@ function PdfPageSheet({
         y: pt.y,
         width: 0.04,
         height: 0.04,
-        text: 'Notunuzu buraya yazın...',
+        text: tp('vpNoteContent'),
         color: '#D97706',
         author: authorName,
         createdAt: now,
@@ -305,12 +308,12 @@ function PdfPageSheet({
         y: Math.max(0.02, pt.y - 0.03),
         width: 0.22,
         height: 0.068,
-        stampLabel: activeStampLabel || 'ONAYLANDI',
-        stampSubtext: new Date().toLocaleDateString('tr-TR'),
+        stampLabel: activeStampLabel || tp('stampApproved'),
+        stampSubtext: new Date().toLocaleDateString(bcp47),
         color:
-          activeStampLabel === 'ONAYLANDI'
+          activeStampLabel === tp('stampApproved') || activeStampLabel === 'ONAYLANDI'
             ? '#16A34A'
-            : activeStampLabel === 'TASLAK'
+            : activeStampLabel === tp('stampDraft') || activeStampLabel === 'TASLAK'
               ? '#2563EB'
               : '#C8282B',
         author: authorName,
@@ -352,7 +355,7 @@ function PdfPageSheet({
         height: 0.045,
         color: '#2563EB',
         linkUrl: 'https://',
-        text: 'Bağlantı alanı',
+        text: tp('vpLinkArea'),
         author: authorName,
         createdAt: now,
       });
@@ -370,21 +373,21 @@ function PdfPageSheet({
         name: `${fType}_${pageFields.length + 1}`,
         label:
           fType === 'checkbox'
-            ? 'Onay'
+            ? tp('formCheckbox')
             : fType === 'radio'
-              ? 'Seçenek'
+              ? tp('vpRadioOpt')
               : fType === 'dropdown'
-                ? 'Seçim Listesi'
+                ? tp('vpListOpt')
                 : fType === 'signature'
-                  ? 'İmza Alanı'
-                  : 'Metin Alanı',
+                  ? tp('vpSigField')
+                  : tp('formText'),
         x: pt.x,
         y: pt.y,
         width: fType === 'checkbox' || fType === 'radio' ? 0.036 : fType === 'signature' ? 0.26 : 0.24,
         height: fType === 'checkbox' || fType === 'radio' ? 0.026 : fType === 'signature' ? 0.075 : 0.042,
         value: '',
         checked: false,
-        options: fType === 'dropdown' ? ['Seçenek A', 'Seçenek B', 'Seçenek C'] : undefined,
+        options: fType === 'dropdown' ? [tp('vpOptA'), tp('vpOptB'), tp('vpOptC')] : undefined,
         fontSize: 10,
       });
       onSelectField(id);
@@ -575,7 +578,7 @@ function PdfPageSheet({
       {/* Search hit badge on page */}
       {searchMatchesOnPage > 0 && (
         <div className="absolute top-2 right-2 z-30 px-2 py-0.5 text-[11px] font-mono tabular-nums font-semibold bg-[#FACC15] text-[#14161A] rounded pointer-events-none shadow-xs">
-          {searchMatchesOnPage} eşleşme
+          {tp('vpMatches', { n: searchMatchesOnPage })}
         </div>
       )}
 
@@ -794,7 +797,7 @@ function PdfPageSheet({
                 {selectedAnnotId === a.id && (
                   <button
                     type="button"
-                    aria-label="Ölçümü sil"
+                    aria-label={tp('vpDeleteMeasure')}
                     onClick={(ev) => {
                       ev.stopPropagation();
                       onDeleteAnnotation(a.id);
@@ -906,7 +909,7 @@ function PdfPageSheet({
               >
                 {!a.redactionApplied && (
                   <span className="text-[9px] font-mono text-white/90 px-1 truncate">
-                    SANSÜR
+                    {tp('vpRedactedBadge')}
                   </span>
                 )}
               </div>
@@ -954,7 +957,7 @@ function PdfPageSheet({
                   spellCheck={spellCheckEnabled}
                   onChange={(e) => onUpdateAnnotation(a.id, { text: e.target.value })}
                   rows={Math.max(1, (a.text || '').split('\n').length)}
-                  aria-label="Sayfa metin kutusu"
+                  aria-label={tp('vpPageTextBox')}
                   className="w-full bg-transparent resize-none outline-none leading-snug"
                   style={{
                     color: a.color,
@@ -1001,7 +1004,7 @@ function PdfPageSheet({
                   type="button"
                   onPointerDown={(e) => startMove(e, 'annot', a.id, a.x, a.y)}
                   onClick={() => setOpenNoteId(openNoteId === a.id ? null : a.id)}
-                  aria-label="Yapışkan notu aç"
+                  aria-label={tp('vpOpenNote')}
                   className="w-7 h-7 rounded-md bg-[#F59E0B] text-white shadow-md flex items-center justify-center hover:bg-[#D97706]"
                 >
                   <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1009,11 +1012,11 @@ function PdfPageSheet({
                 {isOpen && (
                   <div className="mt-1.5 w-56 bg-[#FFFBEB] dark:bg-[#232018] border border-[#FCD34D] dark:border-[#785A18] rounded-md shadow-lg p-2.5 text-[#14161A] dark:text-[#FEF3C7]">
                     <div className="flex items-center justify-between gap-2 mb-1.5 text-[11px] font-medium text-[#92400E] dark:text-[#FCD34D]">
-                      <span className="truncate">{a.author || 'Not'}</span>
+                      <span className="truncate">{a.author || tp('rbNote')}</span>
                       <button
                         type="button"
                         onClick={() => onDeleteAnnotation(a.id)}
-                        aria-label="Notu sil"
+                        aria-label={tp('sbDeleteAnnot')}
                         className="hover:text-[#C8282B]"
                       >
                         <Trash2 className="w-3 h-3" aria-hidden="true" />
@@ -1025,7 +1028,7 @@ function PdfPageSheet({
                       spellCheck={spellCheckEnabled}
                       onChange={(e) => onUpdateAnnotation(a.id, { text: e.target.value })}
                       rows={3}
-                      aria-label="Not içeriği"
+                      aria-label={tp('vpNoteContent')}
                       className="w-full text-[12px] bg-transparent outline-none resize-none leading-snug"
                     />
                   </div>
@@ -1075,7 +1078,7 @@ function PdfPageSheet({
               >
                 <img
                   src={a.imageDataUrl}
-                  alt={a.kind === 'signature' ? 'Dijital imza' : 'Eklenen görsel'}
+                  alt={a.kind === 'signature' ? tp('vpAltSig') : tp('vpAltImg')}
                   className="w-full h-full object-contain pointer-events-none"
                   draggable={false}
                 />
@@ -1083,7 +1086,7 @@ function PdfPageSheet({
                   <button
                     type="button"
                     onClick={() => onDeleteAnnotation(a.id)}
-                    aria-label="Sil"
+                    aria-label={tp('vpDelete')}
                     className="absolute -top-2.5 -right-2.5 w-5 h-5 rounded-full bg-[#C8282B] text-white flex items-center justify-center shadow"
                   >
                     <X className="w-3 h-3" aria-hidden="true" />
@@ -1111,10 +1114,10 @@ function PdfPageSheet({
                     onClick={() => onJumpPage((a.linkTargetPage || 1) - 1)}
                     className="truncate underline"
                   >
-                    Sayfa {a.linkTargetPage}
+                    {tp('vpPageN', { n: a.linkTargetPage || 1 })}
                   </button>
                 ) : (
-                  <span className="truncate">{a.linkUrl || a.text || 'Bağlantı'}</span>
+                  <span className="truncate">{a.linkUrl || a.text || tp('vpLinkFallback')}</span>
                 )}
               </div>
             );
@@ -1204,7 +1207,7 @@ function PdfPageSheet({
                   aria-label={f.label}
                   className="w-full h-full px-1 text-[11px] bg-white/90 text-[#14161A] border border-[#94A3B8] rounded-[2px]"
                 >
-                  {(f.options || ['Seçenek A', 'Seçenek B']).map((opt) => (
+                  {(f.options || [tp('vpOptA'), tp('vpOptB')]).map((opt) => (
                     <option key={opt} value={opt}>
                       {opt}
                     </option>
@@ -1213,14 +1216,14 @@ function PdfPageSheet({
               )}
               {f.type === 'signature' && (
                 <div className="w-full h-full border border-dashed border-[#C8282B] bg-[#FDF2F2]/80 text-[#C8282B] flex items-center justify-center text-[10px] font-medium px-1 truncate">
-                  {f.label || 'İmza Alanı'}
+                  {f.label || tp('vpSigField')}
                 </div>
               )}
               {formMode === 'edit' && selected && (
                 <button
                   type="button"
                   onClick={() => onDeleteFormField(f.id)}
-                  aria-label={`${f.label} alanını sil`}
+                  aria-label={tp('rpDeleteItem')}
                   className="absolute -top-2.5 -right-2.5 w-4.5 h-4.5 rounded-full bg-[#C8282B] text-white flex items-center justify-center"
                 >
                   <X className="w-2.5 h-2.5" aria-hidden="true" />
@@ -1254,6 +1257,8 @@ export function PdfViewport(props: PdfViewportProps) {
     onChangeViewMode,
   } = props;
 
+  const { te } = useExtraI18n();
+  const { tp } = usePanelI18n();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const sheetRefs = useRef<Array<HTMLDivElement | null>>([]);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -1339,8 +1344,8 @@ export function PdfViewport(props: PdfViewportProps) {
               if (e.key === 'Enter') onStepSearch(e.shiftKey ? -1 : 1);
               if (e.key === 'Escape') onCloseSearch();
             }}
-            placeholder="Belgede ara..."
-            aria-label="Belgede metin ara"
+            placeholder={te('vpSearchPh')}
+            aria-label={te('vpSearchPh')}
             className="w-44 text-[12.5px] bg-transparent outline-none text-[#14161A] dark:text-[#F1F3F6]"
           />
           <span className="font-mono text-[11px] tabular-nums text-[#6E7485] px-1">
@@ -1354,7 +1359,7 @@ export function PdfViewport(props: PdfViewportProps) {
             type="button"
             onClick={() => onStepSearch(-1)}
             disabled={searchResults.length === 0}
-            aria-label="Önceki eşleşme"
+            aria-label={te('vpPrevMatch')}
             className="p-1 rounded hover:bg-[#F3F4F6] dark:hover:bg-[#1E222B] disabled:opacity-35"
           >
             <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1363,7 +1368,7 @@ export function PdfViewport(props: PdfViewportProps) {
             type="button"
             onClick={() => onStepSearch(1)}
             disabled={searchResults.length === 0}
-            aria-label="Sonraki eşleşme"
+            aria-label={te('vpNextMatch')}
             className="p-1 rounded hover:bg-[#F3F4F6] dark:hover:bg-[#1E222B] disabled:opacity-35"
           >
             <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1371,7 +1376,7 @@ export function PdfViewport(props: PdfViewportProps) {
           <button
             type="button"
             onClick={onCloseSearch}
-            aria-label="Aramayı kapat"
+            aria-label={tp('vpDelete')}
             className="p-1 rounded hover:bg-[#F3F4F6] dark:hover:bg-[#1E222B]"
           >
             <X className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1430,7 +1435,7 @@ export function PdfViewport(props: PdfViewportProps) {
 
       {/* Floating Bottom Page, View Mode & Zoom HUD */}
       <div
-        aria-label="Sayfa ve yakınlaştırma kontrolleri"
+        aria-label={tp('vpHudAria')}
         className="absolute bottom-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 px-2.5 h-10 bg-white/92 dark:bg-[#171A21]/92 backdrop-blur-md border border-[#E4E6EB] dark:border-[#282D38] rounded-xl shadow-lg no-print max-w-[calc(100%-24px)]"
       >
         {/* Page navigation */}
@@ -1439,7 +1444,7 @@ export function PdfViewport(props: PdfViewportProps) {
             type="button"
             disabled={currentPage <= 0}
             onClick={() => props.onJumpPage(currentPage - 1)}
-            aria-label="Önceki sayfa"
+            aria-label={te('vpPrevPage')}
             className="w-7 h-7 inline-flex items-center justify-center rounded-md hover:bg-[#F3F4F6] dark:hover:bg-[#1E222B] text-[#525866] dark:text-[#A6ADBB] disabled:opacity-35"
           >
             <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1453,7 +1458,7 @@ export function PdfViewport(props: PdfViewportProps) {
               const v = parseInt(e.target.value, 10);
               if (!Number.isNaN(v) && v >= 1 && v <= doc.pageCount) props.onJumpPage(v - 1);
             }}
-            aria-label="Sayfa numarası"
+            aria-label={te('orgPageLabel', { n: currentPage + 1 })}
             className="w-9 h-7 text-center bg-[#F7F8FA] dark:bg-[#0F1115] border border-[#E4E6EB] dark:border-[#282D38] rounded-md text-[#14161A] dark:text-[#F1F3F6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8282B]"
           />
           <span className="px-1 text-[#6E7485] dark:text-[#7E8696]">/ {doc.pageCount}</span>
@@ -1461,7 +1466,7 @@ export function PdfViewport(props: PdfViewportProps) {
             type="button"
             disabled={currentPage >= doc.pageCount - 1}
             onClick={() => props.onJumpPage(currentPage + 1)}
-            aria-label="Sonraki sayfa"
+            aria-label={te('vpNextPage')}
             className="w-7 h-7 inline-flex items-center justify-center rounded-md hover:bg-[#F3F4F6] dark:hover:bg-[#1E222B] text-[#525866] dark:text-[#A6ADBB] disabled:opacity-35"
           >
             <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1473,9 +1478,9 @@ export function PdfViewport(props: PdfViewportProps) {
         {/* View mode toggle */}
         <div className="hidden sm:flex items-center bg-[#F3F4F6] dark:bg-[#0F1115] p-0.5 rounded-md border border-[#E4E6EB] dark:border-[#282D38] shrink-0">
           {[
-            { id: 'continuous' as const, label: 'Sürekli görünüm', icon: Rows3 },
-            { id: 'single' as const, label: 'Tek sayfa', icon: FileText },
-            { id: 'two-page' as const, label: 'Çift sayfa', icon: Columns2 },
+            { id: 'continuous' as const, label: te('vpCont'), icon: Rows3 },
+            { id: 'single' as const, label: te('vpSingle'), icon: FileText },
+            { id: 'two-page' as const, label: te('vpTwo'), icon: Columns2 },
           ].map((m) => {
             const Icon = m.icon;
             return (
@@ -1504,13 +1509,13 @@ export function PdfViewport(props: PdfViewportProps) {
           <button
             type="button"
             onClick={() => onZoomChange(props.zoom - 0.15)}
-            aria-label="Uzaklaştır"
+            aria-label={te('vpZoomOut')}
             className="w-7 h-7 inline-flex items-center justify-center rounded-md hover:bg-[#F3F4F6] dark:hover:bg-[#1E222B] text-[#525866] dark:text-[#A6ADBB]"
           >
             <Minus className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
           <select
-            aria-label="Yakınlaştırma oranı"
+            aria-label={te('vpZoomIn')}
             value={String(Math.round(props.zoom * 100))}
             onChange={(e) => onZoomChange(parseInt(e.target.value, 10) / 100)}
             className="h-7 px-1.5 font-mono text-[11.5px] tabular-nums bg-[#F7F8FA] dark:bg-[#0F1115] border border-[#E4E6EB] dark:border-[#282D38] rounded-md text-[#14161A] dark:text-[#F1F3F6]"
@@ -1529,7 +1534,7 @@ export function PdfViewport(props: PdfViewportProps) {
           <button
             type="button"
             onClick={() => onZoomChange(props.zoom + 0.15)}
-            aria-label="Yakınlaştır"
+            aria-label={te('vpZoomIn')}
             className="w-7 h-7 inline-flex items-center justify-center rounded-md hover:bg-[#F3F4F6] dark:hover:bg-[#1E222B] text-[#525866] dark:text-[#A6ADBB]"
           >
             <Plus className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1537,8 +1542,8 @@ export function PdfViewport(props: PdfViewportProps) {
           <button
             type="button"
             onClick={onFitWidth}
-            aria-label="Genişliğe sığdır"
-            title="Genişliğe sığdır"
+            aria-label={te('vpFitWidth')}
+            title={te('vpFitWidth')}
             className="w-7 h-7 inline-flex items-center justify-center rounded-md hover:bg-[#F3F4F6] dark:hover:bg-[#1E222B] text-[#525866] dark:text-[#A6ADBB]"
           >
             <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />

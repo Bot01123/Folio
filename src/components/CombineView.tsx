@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, Files, Plus, Trash2, Upload } from 'lucide-react';
 import type { PdfTabDocument } from '../types/pdf';
 import { mergePdfSources, parsePdfDetails } from '../utils/pdfEngine';
 import { formatBytes, reorderArray } from '../utils/pdfMath';
+import { useExtraI18n } from '../i18n/extra';
 
 interface CombineSource {
   id: string;
@@ -20,6 +21,7 @@ interface CombineViewProps {
 }
 
 export function CombineView({ openTabs, onMergedOpen, onMergedDownload }: CombineViewProps) {
+  const { te } = useExtraI18n();
   const [sources, setSources] = useState<CombineSource[]>(() =>
     openTabs.map((t) => ({
       id: `src-${t.id}`,
@@ -30,7 +32,7 @@ export function CombineView({ openTabs, onMergedOpen, onMergedDownload }: Combin
       pageRange: '',
     }))
   );
-  const [outputName, setOutputName] = useState('Birlesik_Belge.pdf');
+  const [outputName, setOutputName] = useState('Merged_Document.pdf');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -52,7 +54,7 @@ export function CombineView({ openTabs, onMergedOpen, onMergedDownload }: Combin
             pageRange: '',
           });
         } catch {
-          setError(`${file.name} okunamadı (parolalı veya bozuk PDF olabilir).`);
+          setError(te('cmbErrRead', { name: file.name }));
         }
       } else if (file.type.startsWith('image/')) {
         next.push({
@@ -70,7 +72,7 @@ export function CombineView({ openTabs, onMergedOpen, onMergedDownload }: Combin
 
   const runMerge = async (mode: 'open' | 'download') => {
     if (sources.length < 1) {
-      setError('Birleştirmek için en az bir dosya ekleyin.');
+      setError(te('cmbErrMin'));
       return;
     }
     setBusy(true);
@@ -79,11 +81,11 @@ export function CombineView({ openTabs, onMergedOpen, onMergedDownload }: Combin
       const merged = await mergePdfSources(sources);
       const safeName = outputName.trim().endsWith('.pdf')
         ? outputName.trim()
-        : `${outputName.trim() || 'Birlesik_Belge'}.pdf`;
+        : `${outputName.trim() || 'Merged_Document'}.pdf`;
       if (mode === 'open') await onMergedOpen(safeName, merged);
       else onMergedDownload(safeName, merged);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Birleştirme sırasında bir hata oluştu.');
+      setError(e instanceof Error ? e.message : 'Error');
     } finally {
       setBusy(false);
     }
@@ -95,10 +97,10 @@ export function CombineView({ openTabs, onMergedOpen, onMergedDownload }: Combin
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div>
             <h1 className="font-display text-[28px] font-bold tracking-tight text-[#14161A] dark:text-[#F1F3F6]">
-              Dosyaları Birleştir
+              {te('cmbTitle')}
             </h1>
             <p className="text-[14px] text-[#525866] dark:text-[#A6ADBB] mt-1">
-              Birden fazla PDF veya görseli sıralayın, sayfa aralığı belirleyin ve tek PDF olarak oluşturun.
+              {te('cmbSubtitle')}
             </p>
           </div>
           <input
@@ -119,7 +121,7 @@ export function CombineView({ openTabs, onMergedOpen, onMergedDownload }: Combin
                 onClick={() => setSources([])}
                 className="h-9 px-3 text-[12.5px] font-medium text-[#6E7485] dark:text-[#A6ADBB] hover:text-[#C8282B] dark:hover:text-[#FF8A8C] rounded-md whitespace-nowrap"
               >
-                Listeyi Temizle
+                {te('cmbClear')}
               </button>
             )}
             <button
@@ -128,7 +130,7 @@ export function CombineView({ openTabs, onMergedOpen, onMergedDownload }: Combin
               className="h-9 px-4 inline-flex items-center gap-1.5 text-[13px] font-medium text-[#14161A] dark:text-[#F1F3F6] bg-white dark:bg-[#171A21] border border-[#E4E6EB] dark:border-[#282D38] hover:border-[#C8282B] rounded-md whitespace-nowrap"
             >
               <Plus className="w-4 h-4" aria-hidden="true" />
-              Dosya Ekle
+              {te('cmbAddFile')}
             </button>
           </div>
         </div>
@@ -144,7 +146,7 @@ export function CombineView({ openTabs, onMergedOpen, onMergedDownload }: Combin
         >
           <Upload className="w-5 h-5 mx-auto text-[#6E7485] mb-2" aria-hidden="true" />
           <p className="text-[13px] text-[#525866] dark:text-[#A6ADBB]">
-            PDF, PNG veya JPG dosyalarını buraya sürükleyip bırakabilirsiniz.
+            {te('cmbDropHint')}
           </p>
         </div>
 
@@ -167,7 +169,7 @@ export function CombineView({ openTabs, onMergedOpen, onMergedDownload }: Combin
                     {src.name}
                   </div>
                   <div className="text-[11.5px] font-mono tabular-nums text-[#6E7485]">
-                    {src.type === 'pdf' ? 'PDF' : 'Görsel'} · {src.pageCount} sayfa · {formatBytes(src.bytes.byteLength)}
+                    {src.type === 'pdf' ? 'PDF' : te('cmbImageLabel')} · {te('orgPageCount', { count: src.pageCount })} · {formatBytes(src.bytes.byteLength)}
                   </div>
                 </div>
                 {src.type === 'pdf' && (
@@ -181,9 +183,9 @@ export function CombineView({ openTabs, onMergedOpen, onMergedDownload }: Combin
                         )
                       )
                     }
-                    placeholder="Tümü (örn. 1-2)"
-                    aria-label={`${src.name} sayfa aralığı`}
-                    className="w-32 h-8 px-2 text-[12px] font-mono text-[#14161A] dark:text-[#F1F3F6] bg-[#F7F8FA] dark:bg-[#0F1115] border border-[#E4E6EB] dark:border-[#282D38] rounded-md"
+                    placeholder={te('cmbRangePh')}
+                    aria-label={`${src.name} ${te('cmbRangePh')}`}
+                    className="w-36 h-8 px-2 text-[12px] font-mono text-[#14161A] dark:text-[#F1F3F6] bg-[#F7F8FA] dark:bg-[#0F1115] border border-[#E4E6EB] dark:border-[#282D38] rounded-md"
                   />
                 )}
                 <div className="flex items-center gap-1 shrink-0">
@@ -191,7 +193,7 @@ export function CombineView({ openTabs, onMergedOpen, onMergedDownload }: Combin
                     type="button"
                     disabled={idx === 0}
                     onClick={() => setSources((prev) => reorderArray(prev, idx, idx - 1))}
-                    aria-label="Yukarı taşı"
+                    aria-label="Move up"
                     className="p-1.5 rounded hover:bg-[#F3F4F6] dark:hover:bg-[#1E222B] disabled:opacity-30"
                   >
                     <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
@@ -200,7 +202,7 @@ export function CombineView({ openTabs, onMergedOpen, onMergedDownload }: Combin
                     type="button"
                     disabled={idx === sources.length - 1}
                     onClick={() => setSources((prev) => reorderArray(prev, idx, idx + 1))}
-                    aria-label="Aşağı taşı"
+                    aria-label="Move down"
                     className="p-1.5 rounded hover:bg-[#F3F4F6] dark:hover:bg-[#1E222B] disabled:opacity-30"
                   >
                     <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />
@@ -208,7 +210,7 @@ export function CombineView({ openTabs, onMergedOpen, onMergedDownload }: Combin
                   <button
                     type="button"
                     onClick={() => setSources((prev) => prev.filter((item) => item.id !== src.id))}
-                    aria-label={`${src.name} kaldır`}
+                    aria-label={`Remove ${src.name}`}
                     className="p-1.5 rounded text-[#525866] hover:text-[#C8282B]"
                   >
                     <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -223,7 +225,7 @@ export function CombineView({ openTabs, onMergedOpen, onMergedDownload }: Combin
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-2">
           <div className="flex items-center gap-2 flex-1">
             <label htmlFor="merge-out-name" className="text-[12.5px] font-medium text-[#525866] dark:text-[#A6ADBB] whitespace-nowrap">
-              Çıktı adı:
+              {te('cmbOutName')}
             </label>
             <input
               id="merge-out-name"
@@ -240,7 +242,7 @@ export function CombineView({ openTabs, onMergedOpen, onMergedDownload }: Combin
               onClick={() => runMerge('download')}
               className="h-9 px-4 text-[13px] font-medium text-[#14161A] dark:text-[#F1F3F6] bg-white dark:bg-[#171A21] border border-[#E4E6EB] dark:border-[#282D38] hover:border-[#9CA3AF] rounded-md disabled:opacity-45"
             >
-              Doğrudan İndir
+              {te('cmbDownload')}
             </button>
             <button
               type="button"
@@ -249,7 +251,7 @@ export function CombineView({ openTabs, onMergedOpen, onMergedDownload }: Combin
               className="h-9 px-5 inline-flex items-center gap-1.5 text-[13px] font-semibold text-white bg-[#C8282B] hover:bg-[#A91F22] dark:bg-[#E04346] rounded-md disabled:opacity-45"
             >
               <Files className="w-4 h-4" aria-hidden="true" />
-              {busy ? 'Birleştiriliyor...' : 'Birleştir ve Aç'}
+              {busy ? te('cmbMerging') : te('cmbMergeOpen')}
             </button>
           </div>
         </div>

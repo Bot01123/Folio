@@ -3,10 +3,10 @@ import { CheckCircle2, FileText, Laptop, X } from 'lucide-react';
 import type { DefaultHandlerStatus } from '../../types/pdf';
 import {
   detectDesktopRuntime,
-  getRuntimeLabel,
   requestDefaultPdfHandler,
 } from '../../utils/desktopIntegration';
 import { useI18n } from '../../i18n';
+import { usePanelI18n } from '../../i18n/panel';
 
 interface DefaultHandlerModalProps {
   open: boolean;
@@ -22,12 +22,20 @@ export function DefaultHandlerModal({
   onClose,
 }: DefaultHandlerModalProps) {
   const { t } = useI18n();
+  const { tp } = usePanelI18n();
   const [busy, setBusy] = useState(false);
 
   if (!open) return null;
 
   const runtime = detectDesktopRuntime();
-  const runtimeLabel = getRuntimeLabel(runtime);
+  const runtimeLabel =
+    runtime === 'tauri'
+      ? tp('rtTauri')
+      : runtime === 'electron'
+        ? tp('rtElectron')
+        : runtime === 'pwa-file-handler'
+          ? tp('rtPwa')
+          : tp('rtWeb');
   const isNativeDesktop = runtime === 'tauri' || runtime === 'electron';
 
   const handleAllow = async () => {

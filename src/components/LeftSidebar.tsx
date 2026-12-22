@@ -16,6 +16,8 @@ import type { LeftSidebarTab, PdfTabDocument } from '../types/pdf';
 import { renderPageToCanvas } from '../utils/pdfEngine';
 import { formatBytes, formatDateTr } from '../utils/pdfMath';
 import { useI18n } from '../i18n';
+import { useExtraI18n } from '../i18n/extra';
+import { usePanelI18n } from '../i18n/panel';
 
 interface LeftSidebarProps {
   doc: PdfTabDocument;
@@ -52,6 +54,7 @@ function ThumbnailItem({
   onDelete: () => void;
   canDelete: boolean;
 }) {
+  const { tp } = usePanelI18n();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
@@ -72,7 +75,7 @@ function ThumbnailItem({
         <button
           type="button"
           onClick={onClick}
-          aria-label={`${pageIndex + 1}. sayfaya git`}
+          aria-label={tp('sbGotoPage', { n: pageIndex + 1 })}
           className={`p-1 rounded-md transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8282B] ${
             active
               ? 'ring-2 ring-[#C8282B] dark:ring-[#E04346] bg-white dark:bg-[#1E222B]'
@@ -89,7 +92,7 @@ function ThumbnailItem({
           <button
             type="button"
             onClick={onRotate}
-            aria-label={`${pageIndex + 1}. sayfayı 90 derece döndür`}
+            aria-label={tp('sbRotatePage', { n: pageIndex + 1 })}
             className="w-6 h-6 inline-flex items-center justify-center rounded text-[#525866] dark:text-[#A6ADBB] hover:text-[#14161A] dark:hover:text-white hover:bg-[#F3F4F6] dark:hover:bg-[#1E222B]"
           >
             <RotateCw className="w-3 h-3" aria-hidden="true" />
@@ -98,7 +101,7 @@ function ThumbnailItem({
             <button
               type="button"
               onClick={onDelete}
-              aria-label={`${pageIndex + 1}. sayfayı sil`}
+              aria-label={tp('sbDeletePage', { n: pageIndex + 1 })}
               className="w-6 h-6 inline-flex items-center justify-center rounded text-[#525866] hover:text-[#C8282B] hover:bg-[#FDF2F2] dark:hover:bg-[#E04346]/15"
             >
               <Trash2 className="w-3 h-3" aria-hidden="true" />
@@ -135,6 +138,8 @@ export function LeftSidebar({
   onClose,
 }: LeftSidebarProps) {
   const { t } = useI18n();
+  const { te } = useExtraI18n();
+  const { tp } = usePanelI18n();
   const [newBmTitle, setNewBmTitle] = useState('');
   const [commentFilter, setCommentFilter] = useState<'all' | 'note' | 'highlight' | 'redact'>('all');
   const attachInputRef = useRef<HTMLInputElement | null>(null);
@@ -164,18 +169,18 @@ export function LeftSidebar({
         className="fixed inset-0 z-30 bg-black/35 lg:hidden no-print"
       />
       <aside
-        aria-label="Belge kenar çubuğu"
+        aria-label={tp('sbAria')}
         className="fixed inset-y-0 left-0 z-40 lg:static w-[244px] shrink-0 bg-[#FAFAFB] dark:bg-[#14171D] border-r border-[#E4E6EB] dark:border-[#282D38] shadow-xl lg:shadow-none flex flex-col overflow-hidden no-print"
       >
         {/* Mobile header close */}
         <div className="lg:hidden px-3 h-10 flex items-center justify-between border-b border-[#E4E6EB] dark:border-[#282D38] shrink-0">
           <span className="text-[12px] font-semibold text-[#14161A] dark:text-[#F1F3F6]">
-            Belge Paneli
+            {te('sbPanelTitle')}
           </span>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Sol paneli kapat"
+            aria-label={t('close')}
             className="p-1 text-[#6E7485] hover:text-[#14161A] dark:hover:text-white rounded"
           >
             <X className="w-4 h-4" aria-hidden="true" />
@@ -251,7 +256,7 @@ export function LeftSidebar({
               className="flex flex-col gap-2"
             >
               <label htmlFor="new-bm-input" className="text-[11.5px] font-medium text-[#525866] dark:text-[#A6ADBB]">
-                {currentPage + 1}. sayfaya yer imi ekle
+                {te('sbAddBm', { n: currentPage + 1 })}
               </label>
               <div className="flex gap-1.5">
                 <input
@@ -259,12 +264,12 @@ export function LeftSidebar({
                   type="text"
                   value={newBmTitle}
                   onChange={(e) => setNewBmTitle(e.target.value)}
-                  placeholder="Bölüm başlığı..."
+                  placeholder={te('sbBmPh')}
                   className="flex-1 min-w-0 h-8 px-2.5 text-[12.5px] bg-white dark:bg-[#0F1115] border border-[#E4E6EB] dark:border-[#282D38] rounded-md text-[#14161A] dark:text-[#F1F3F6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8282B]"
                 />
                 <button
                   type="submit"
-                  aria-label="Yer imi ekle"
+                  aria-label={te('sbAddBm', { n: currentPage + 1 })}
                   className="w-8 h-8 inline-flex items-center justify-center rounded-md bg-[#14161A] dark:bg-[#F1F3F6] text-white dark:text-[#14161A] shrink-0"
                 >
                   <Plus className="w-3.5 h-3.5" aria-hidden="true" />
@@ -274,7 +279,7 @@ export function LeftSidebar({
 
             {doc.bookmarks.length === 0 ? (
               <p className="text-[12.5px] text-[#6E7485] dark:text-[#7E8696] leading-relaxed py-4 text-center">
-                Henüz yer imi yok. Önemli bölümlere hızlıca dönmek için yukarıdan ekleyin.
+                {te('sbBmEmpty')}
               </p>
             ) : (
               <ul className="divide-y divide-[#E4E6EB] dark:divide-[#282D38]">
@@ -288,12 +293,12 @@ export function LeftSidebar({
                       {bm.title}
                     </button>
                     <span className="font-mono text-[11px] tabular-nums text-[#6E7485] shrink-0">
-                      s.{bm.pageIndex + 1}
+                      {tp('sbPageShort', { n: bm.pageIndex + 1 })}
                     </span>
                     <button
                       type="button"
                       onClick={() => onDeleteBookmark(bm.id)}
-                      aria-label={`${bm.title} yer imini sil`}
+                      aria-label={tp('sbDeleteBm', { title: bm.title })}
                       className="opacity-0 group-hover:opacity-100 text-[#6E7485] hover:text-[#C8282B] shrink-0"
                     >
                       <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -309,10 +314,10 @@ export function LeftSidebar({
           <div className="flex flex-col gap-3">
             <div className="flex items-center gap-1 p-0.5 bg-[#F3F4F6] dark:bg-[#0F1115] rounded-md text-[11px] font-medium">
               {[
-                { id: 'all' as const, label: 'Tümü' },
-                { id: 'note' as const, label: 'Not' },
-                { id: 'highlight' as const, label: 'Vurgu' },
-                { id: 'redact' as const, label: 'Sansür' },
+                { id: 'all' as const, label: te('sbAll') },
+                { id: 'note' as const, label: te('sbNote') },
+                { id: 'highlight' as const, label: te('sbHighlight') },
+                { id: 'redact' as const, label: te('sbRedact') },
               ].map((f) => (
                 <button
                   key={f.id}
@@ -331,7 +336,7 @@ export function LeftSidebar({
 
             {filteredAnnots.length === 0 ? (
               <p className="text-[12.5px] text-[#6E7485] dark:text-[#7E8696] leading-relaxed py-4 text-center">
-                Bu görünümde henüz açıklama veya yorum yok.
+                {te('sbCommentsEmpty')}
               </p>
             ) : (
               <ul className="divide-y divide-[#E4E6EB] dark:divide-[#282D38]">
@@ -343,13 +348,13 @@ export function LeftSidebar({
                         onClick={() => onJumpPage(a.pageIndex)}
                         className="font-medium text-[#14161A] dark:text-[#F1F3F6] hover:text-[#C8282B] tabular-nums"
                       >
-                        Sayfa {a.pageIndex + 1} · {a.kind}
+                        {tp('sbPageKind', { n: a.pageIndex + 1, kind: a.kind })}
                       </button>
                       <div className="flex items-center gap-1">
                         <button
                           type="button"
                           onClick={() => onToggleResolveAnnotation(a.id)}
-                          aria-label={a.resolved ? 'Yeniden aç' : 'Çözüldü olarak işaretle'}
+                          aria-label={a.resolved ? tp('sbReopen') : tp('sbMarkResolved')}
                           className={`p-1 rounded ${
                             a.resolved
                               ? 'text-[#16A34A]'
@@ -361,7 +366,7 @@ export function LeftSidebar({
                         <button
                           type="button"
                           onClick={() => onDeleteAnnotation(a.id)}
-                          aria-label="Açıklamayı sil"
+                          aria-label={tp('sbDeleteAnnot')}
                           className="p-1 rounded hover:text-[#C8282B]"
                         >
                           <Trash2 className="w-3 h-3" aria-hidden="true" />
@@ -375,10 +380,10 @@ export function LeftSidebar({
                           : 'text-[#374151] dark:text-[#CBD5E1]'
                       }`}
                     >
-                      {a.text || a.stampLabel || a.signerName || a.linkUrl || 'İşaretleme'}
+                      {a.text || a.stampLabel || a.signerName || a.linkUrl || tp('sbMarkFallback')}
                     </p>
                     <span className="text-[10.5px] text-[#6E7485] dark:text-[#7E8696]">
-                      {a.author || 'Kullanıcı'} · {formatDateTr(a.createdAt)}
+                      {a.author || te('sbUserFallback')} · {formatDateTr(a.createdAt)}
                     </span>
                   </li>
                 ))}
@@ -405,12 +410,12 @@ export function LeftSidebar({
               className="w-full h-9 inline-flex items-center justify-center gap-1.5 text-[12.5px] font-medium border border-dashed border-[#CBD5E1] dark:border-[#3A4150] rounded-md text-[#374151] dark:text-[#CBD5E1] hover:border-[#C8282B] hover:text-[#C8282B] transition-colors"
             >
               <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-              Dosya Eki Ekle
+              {te('sbAddAttachment')}
             </button>
 
             {doc.attachments.length === 0 ? (
               <p className="text-[12.5px] text-[#6E7485] dark:text-[#7E8696] leading-relaxed py-4 text-center">
-                Belgeye eklenmiş dosya yok. Sözleşme eki, fatura veya kaynak dosyalarını ekleyebilirsiniz.
+                {te('sbAttachmentsEmpty')}
               </p>
             ) : (
               <ul className="divide-y divide-[#E4E6EB] dark:divide-[#282D38]">
@@ -428,7 +433,7 @@ export function LeftSidebar({
                       <a
                         href={att.dataUrl}
                         download={att.name}
-                        aria-label={`${att.name} indir`}
+                        aria-label={tp('sbDownloadFile', { name: att.name })}
                         className="p-1.5 text-[#525866] hover:text-[#14161A] dark:hover:text-white"
                       >
                         <Download className="w-3.5 h-3.5" aria-hidden="true" />
@@ -436,7 +441,7 @@ export function LeftSidebar({
                       <button
                         type="button"
                         onClick={() => onRemoveAttachment(att.id)}
-                        aria-label={`${att.name} kaldır`}
+                        aria-label={tp('sbRemoveFile', { name: att.name })}
                         className="p-1.5 text-[#525866] hover:text-[#C8282B]"
                       >
                         <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />

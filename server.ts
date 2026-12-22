@@ -1,6 +1,9 @@
 import 'dotenv/config';
 import express, { type Request, type Response } from 'express';
+import { execFile } from 'child_process';
+import crypto from 'crypto';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
@@ -259,6 +262,108 @@ async function startServer() {
       sendAiError(res, err, 'Yazım denetimi yapılırken bir hata oluştu.');
     }
   });
+
+  app.post(
+    '/api/pdf/encrypt',
+    express.raw({ type: 'application/pdf', limit: '25mb' }),
+    async (req: Request, res: Response) => {
+      const payload = req.body;
+      if (!Buffer.isBuffer(payload) || payload.length < 16) {
+        res.status(400).json({ error: 'Invalid PDF payload.' });
+        return;
+      }
+      if (payload.subarray(0, 5).toString('latin1') !== '%PDF-') {
+        res.status(400).json({ error: 'File is not a valid PDF document.' });
+        return;
+      }
+
+      let userPassword = '';
+      let ownerPassword = '';
+      try {
+        const rawUser = req.header('x-pdf-user-password') || '';
+        const rawOwner = req.header('x-pdf-owner-password') || '';
+        userPassword = decodeURIComponent(rawUser);
+        ownerPassword = rawOwner ? decodeURIComponent(rawOwner) : '';
+      } catch {
+        res.status(400).json({ error: 'Malformed password header.' });
+        return;
+      }
+
+      if (
+        !userPassword ||
+        userPassword.length < 3 ||
+        userPassword.length > 128 ||
+        userPassword.includes('\0')
+      ) {
+        res.status(400).json({ error: 'Password must be between 3 and 128 valid characters.' });
+        return;
+      }
+
+      const effectiveOwner =
+        ownerPassword && ownerPassword.length >= 3 && ownerPassword.length <= 128 && !ownerPassword.includes('\0')
+          ? ownerPassword
+          : `${userPassword}#owner`;
+
+      const allowPrint = req.header('x-pdf-allow-print') !== '0';
+      const allowCopy = req.header('x-pdf-allow-copy') !== '0';
+      // Standard PDF permission bit flags (signed 32-bit integer)
+      let permissions = -3904; // base restricted
+      if (allowPrint) permissions |= 4 | 2048; // low + high quality print
+      if (allowCopy) permissions |= 16 | 512; // copy + accessibility extract
+
+      const workDir = path.resolve(os.tmpdir(), `folio-enc-${crypto.randomUUID()}`);
+      const inputPath = path.resolve(workDir, 'in.pdf');
+      const outputPath = path.resolve(workDir, 'out.pdf');
+      if (!inputPath.startsWith(workDir + path.sep) || !outputPath.startsWith(workDir + path.sep)) {
+        res.status(500).json({ error: 'Temporary path check failed.' });
+        return;
+      }
+
+      try {
+        fs.mkdirSync(workDir, { recursive: true, mode: 0o700 });
+        fs.writeFileSync(inputPath, payload, { mode: 0o600 });
+
+        await new Promise<void>((resolve, reject) => {
+          const gsArgs = [
+            '-q',
+            '-dNOPAUSE',
+            '-dBATCH',
+            '-dSAFER',
+            '-sDEVICE=pdfwrite',
+            `-sOutputFile=${outputPath}`,
+            `-sOwnerPassword=${effectiveOwner}`,
+            `-sUserPassword=${userPassword}`,
+            '-dEncryptionR=3',
+            '-dKeyLength=128',
+            `-dPermissions=${permissions}`,
+            inputPath,
+          ];
+          execFile('gs', gsArgs, { timeout: 25000, maxBuffer: 1024 * 1024 }, (err) => {
+            if (err) reject(err);
+            else resolve();
+          });
+        });
+
+        const encrypted = fs.readFileSync(outputPath);
+        if (encrypted.length < 16 || encrypted.subarray(0, 5).toString('latin1') !== '%PDF-') {
+          res.status(502).json({ error: 'Encryption produced an invalid PDF.' });
+          return;
+        }
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Cache-Control', 'no-store');
+        res.send(encrypted);
+      } catch (err) {
+        console.error('[PDF Encrypt Error]', err instanceof Error ? err.message : err);
+        res.status(500).json({ error: 'Could not encrypt this PDF document.' });
+      } finally {
+        try {
+          fs.rmSync(workDir, { recursive: true, force: true });
+        } catch {
+          // ignore cleanup failure
+        }
+      }
+    }
+  );
 
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
