@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "dist:mac": "npm run build && npx --yes electron-builder --config desktop/electron/electron-builder.json --mac",
     "dist:mac-all": "npm run build && npx --yes electron-builder --config desktop/electron/electron-builder.json --mac --arm64 --x64",
+    "dist:win": "npm run build && npx --yes electron-builder --config desktop/electron/electron-builder.json --win --x64",
     "clean": "rm -rf dist server.js release",
     "lint": "tsc --noEmit"
   },

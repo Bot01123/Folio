@@ -27,15 +27,34 @@
         "target": "zip",
         "arch": ["arm64", "x64"]
       }
-    ],
-    "fileAssociations": [
-      {
-        "ext": "pdf",
-        "name": "PDF Document",
-        "description": "Portable Document Format (PDF)",
-        "mimeType": "application/pdf",
-        "role": "Editor"
-      }
     ]
-  }
+  },
+  "win": {
+    "target": [
+      {
+        "target": "nsis",
+        "arch": ["x64"]
+      },
+      {
+        "target": "portable",
+        "arch": ["x64"]
+      }
+    ],
+    "signAndEditExecutable": false
+  },
+  "nsis": {
+    "oneClick": false,
+    "allowToChangeInstallationDirectory": true,
+    "createDesktopShortcut": true,
+    "createStartMenuShortcut": true
+  },
+  "fileAssociations": [
+    {
+      "ext": "pdf",
+      "name": "PDF Document",
+      "description": "Portable Document Format (PDF)",
+      "mimeType": "application/pdf",
+      "role": "Editor"
+    }
+  ]
 }
