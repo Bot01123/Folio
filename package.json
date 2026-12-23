@@ -8,7 +8,9 @@
     "start": "node server.ts",
     "build": "vite build",
     "preview": "vite preview",
-    "clean": "rm -rf dist server.js",
+    "dist:mac": "npm run build && npx --yes electron-builder --config desktop/electron/electron-builder.json --mac",
+    "dist:mac-all": "npm run build && npx --yes electron-builder --config desktop/electron/electron-builder.json --mac --arm64 --x64",
+    "clean": "rm -rf dist server.js release",
     "lint": "tsc --noEmit"
   },
   "dependencies": {
